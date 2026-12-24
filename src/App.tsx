@@ -8,6 +8,7 @@ import {
   Moon,
   Newspaper,
   Settings,
+  SlidersHorizontal,
   Sun,
   TrendingUp,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import { DashboardView } from './components/DashboardView';
 import { MarketTicker } from './components/MarketTicker';
 import { NewsDeskView } from './components/NewsDeskView';
 import { PerformanceView } from './components/PerformanceView';
+import { ScreenerView } from './components/ScreenerView';
 import { SettingsView } from './components/SettingsView';
 import { StockAnalysisView } from './components/StockAnalysisView';
 import { WatchlistView } from './components/WatchlistView';
@@ -162,6 +164,7 @@ export default function App() {
 
   const navItems: Array<{ id: NavView; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+    { id: 'screener', label: 'Screener', icon: SlidersHorizontal },
     { id: 'news', label: 'News Desk', icon: Newspaper },
     { id: 'analysis', label: 'Analysis', icon: TrendingUp },
     { id: 'assistant', label: 'Assistant', icon: MessageSquare },
@@ -174,8 +177,8 @@ export default function App() {
   // Mobile thumb-zone bottom tab bar (5 compact slots, height 60px)
   const mobileTabs: Array<{ id: NavView; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+    { id: 'screener', label: 'Screen', icon: SlidersHorizontal },
     { id: 'news', label: 'News', icon: Newspaper },
-    { id: 'analysis', label: 'Stock', icon: TrendingUp },
     { id: 'assistant', label: 'Ask AI', icon: MessageSquare },
     { id: 'watchlist', label: 'Lists', icon: Bookmark },
   ];
@@ -280,6 +283,7 @@ export default function App() {
         {/* Secondary Compact Links for Mobile/Tablet (Calendar & Accuracy) */}
         <div className="lg:hidden flex items-center gap-2 px-4 pt-3 overflow-x-auto no-scrollbar">
           {[
+            { id: 'analysis' as NavView, label: 'Stock Dossier' },
             { id: 'calendar' as NavView, label: 'Calendar' },
             { id: 'performance' as NavView, label: 'Accuracy' },
             { id: 'settings' as NavView, label: 'Sources & Rules' },
@@ -313,6 +317,20 @@ export default function App() {
                 setView(v);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
+            />
+          )}
+
+          {view === 'screener' && (
+            <ScreenerView
+              watchlistSymbols={allWatchlistSymbols}
+              featuredEvents={DEMO_NEWS_EVENTS}
+              onToggleWatchlist={handleTogglePrimaryWatchlist}
+              onAskAboutStock={(sym) => {
+                setAssistantSymbol(sym);
+                setView('assistant');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onSelectFeaturedEvent={handleSelectEvent}
             />
           )}
 
@@ -376,6 +394,15 @@ export default function App() {
                 )
               }
               onSelectEvent={handleSelectEvent}
+              onOpenScreener={() => {
+                setView('screener');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onAskAboutStock={(sym) => {
+                setAssistantSymbol(sym);
+                setView('assistant');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             />
           )}
 

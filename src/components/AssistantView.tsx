@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ExternalLink, Loader2, Send } from 'lucide-react';
 import { formatDateTime } from '../lib/quantEngine';
 import type { NewsIntelligenceEvent, TimeZoneCode } from '../types/market';
@@ -27,6 +27,9 @@ interface AssistantViewProps {
 
 export function AssistantView({ events, initialSymbol = '', timeZone }: AssistantViewProps) {
   const [symbol, setSymbol] = useState(initialSymbol);
+  useEffect(() => {
+    setSymbol(initialSymbol);
+  }, [initialSymbol]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -113,6 +116,9 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
           className="min-h-[40px] px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-900 dark:text-[#F8FAFC]"
         >
           <option value="">All NSE/BSE &amp; Macro</option>
+          {symbol && !events.some((ev) => ev.symbol === symbol) && (
+            <option value={symbol}>Focus: {symbol}</option>
+          )}
           {events.map((ev) => (
             <option key={ev.symbol} value={ev.symbol}>
               Focus: {ev.symbol}

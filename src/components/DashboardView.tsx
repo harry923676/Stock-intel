@@ -46,7 +46,7 @@ interface DashboardViewProps {
   timeZone: TimeZoneCode;
   onSelectEvent: (eventId: string) => void;
   onOpenNewsFilter: (filter: { sector?: string; direction?: string; withheldOnly?: boolean }) => void;
-  onNavigate: (view: 'news' | 'calendar' | 'performance' | 'assistant' | 'watchlist') => void;
+  onNavigate: (view: 'screener' | 'news' | 'calendar' | 'performance' | 'assistant' | 'watchlist') => void;
 }
 
 export function DashboardView({
@@ -92,20 +92,27 @@ export function DashboardView({
             </span>
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('screener')}
+            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Screen All NSE/BSE
+          </button>
           <button
             type="button"
             onClick={() => onNavigate('assistant')}
-            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Ask Research Assistant
+            Ask Assistant
           </button>
           <button
             type="button"
             onClick={() => onNavigate('news')}
             className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            All News ({events.length})
+            News ({events.length})
           </button>
         </div>
       </div>

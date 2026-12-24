@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { Bell, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Bell, Plus, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import { formatINR } from '../lib/quantEngine';
+import type { ScreenerStock } from '../lib/screenerEngine';
 import type { AlertRule, NewsIntelligenceEvent, Watchlist } from '../types/market';
 
 interface WatchlistViewProps {
@@ -12,6 +13,8 @@ interface WatchlistViewProps {
   onToggleSymbol: (watchlistId: string, symbol: string) => void;
   onToggleAlert: (ruleId: string) => void;
   onSelectEvent: (eventId: string) => void;
+  onOpenScreener?: () => void;
+  onAskAboutStock?: (symbol: string) => void;
 }
 
 export function WatchlistView({
@@ -23,12 +26,43 @@ export function WatchlistView({
   onToggleSymbol,
   onToggleAlert,
   onSelectEvent,
+  onOpenScreener,
+  onAskAboutStock,
 }: WatchlistViewProps) {
   const [activeId, setActiveId] = useState(watchlists[0]?.id ?? '');
   const [newListName, setNewListName] = useState('');
-  const [addSymbol, setAddSymbol] = useState(events[0]?.symbol ?? '');
+  const [addSymbol, setAddSymbol] = useState('');
+  const [quotes, setQuotes] = useState<Record<string, ScreenerStock>>({});
+  const [quoteDate, setQuoteDate] = useState<string | null>(null);
 
   const currentList = watchlists.find((w) => w.id === activeId) ?? watchlists[0];
+  const allSymbolsKey = useMemo(
+    () => Array.from(new Set(watchlists.flatMap((w) => w.symbols))).sort().join(','),
+    [watchlists]
+  );
+
+  useEffect(() => {
+    const syms = allSymbolsKey ? allSymbolsKey.split(',').filter(Boolean) : [];
+    if (syms.length === 0) return;
+    let active = true;
+    fetch('/api/screener/quotes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbols: syms }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.quotes) return;
+        setQuotes(data.quotes);
+        setQuoteDate(data.nseDate || data.bseDate || null);
+      })
+      .catch(() => {
+        // Silent fallback to demo data if offline
+      });
+    return () => {
+      active = false;
+    };
+  }, [allSymbolsKey]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,28 +128,47 @@ export function WatchlistView({
                 <h2 className="font-display text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
                   {currentList.name}
                 </h2>
-                <div className="flex items-center gap-2">
-                  <select
-                    aria-label="Select stock to add"
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    list="watchlist-symbol-suggestions"
+                    aria-label="Add any NSE or BSE symbol"
                     value={addSymbol}
-                    onChange={(e) => setAddSymbol(e.target.value)}
-                    className="min-h-[36px] px-2.5 text-xs rounded-md border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
-                  >
+                    onChange={(e) => setAddSymbol(e.target.value.toUpperCase())}
+                    placeholder="Symbol / BSE code"
+                    className="w-36 min-h-[36px] px-2.5 text-xs font-mono uppercase rounded-md border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                  />
+                  <datalist id="watchlist-symbol-suggestions">
                     {events.map((ev) => (
-                      <option key={ev.symbol} value={ev.symbol}>{ev.symbol}</option>
+                      <option key={ev.symbol} value={ev.symbol}>
+                        {ev.companyName}
+                      </option>
                     ))}
-                  </select>
+                  </datalist>
                   <button
                     type="button"
                     onClick={() => {
-                      if (!currentList.symbols.includes(addSymbol)) {
-                        onToggleSymbol(currentList.id, addSymbol);
+                      const clean = addSymbol.trim().toUpperCase();
+                      if (!clean) return;
+                      if (!currentList.symbols.includes(clean)) {
+                        onToggleSymbol(currentList.id, clean);
                       }
+                      setAddSymbol('');
                     }}
                     className="min-h-[36px] px-3 text-xs font-medium rounded-md bg-slate-900 dark:bg-[#F8FAFC] text-white dark:text-[#0B1120] cursor-pointer"
                   >
-                    Add Stock
+                    Add
                   </button>
+                  {onOpenScreener && (
+                    <button
+                      type="button"
+                      onClick={onOpenScreener}
+                      className="min-h-[36px] px-2.5 inline-flex items-center gap-1 text-xs font-medium rounded-md border border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 hover:border-[#3B82F6] cursor-pointer"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Screen All</span>
+                    </button>
+                  )}
                   {watchlists.length > 1 && (
                     <button
                       type="button"
@@ -141,25 +194,63 @@ export function WatchlistView({
                 <div className="divide-y divide-slate-200 dark:divide-[#253249]">
                   {currentList.symbols.map((sym) => {
                     const ev = events.find((e) => e.symbol === sym);
+                    const live = quotes[sym.toUpperCase()];
+                    const price = live ? live.close : ev?.currentPrice;
+                    const changePct = live ? live.changePct : ev?.dayChangePct;
                     return (
                       <div key={sym} className="p-4 flex items-center justify-between gap-3">
                         <button
                           type="button"
-                          onClick={() => ev && onSelectEvent(ev.id)}
+                          onClick={() => {
+                            if (ev) onSelectEvent(ev.id);
+                            else if (onAskAboutStock) onAskAboutStock(sym);
+                          }}
                           className="min-w-0 text-left flex-1 cursor-pointer"
                         >
-                          <div className="font-mono text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">{sym}</div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">
+                              {sym}
+                            </span>
+                            {live && (
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#0B1120] text-slate-600 dark:text-[#94A3B8]">
+                                {live.exchanges}
+                              </span>
+                            )}
+                          </div>
                           <div className="text-xs text-slate-500 dark:text-[#94A3B8] truncate">
-                            {ev ? `${ev.companyName} · ${ev.verificationStatus}` : 'Tracking symbol'}
+                            {live
+                              ? `${live.name} · EOD ${live.tradeDate}`
+                              : ev
+                              ? `${ev.companyName} · ${ev.verificationStatus}`
+                              : 'Tracking symbol'}
                           </div>
                         </button>
-                        {ev && (
+                        {price !== undefined && changePct !== undefined && (
                           <div className="text-right font-mono text-xs tabular-nums shrink-0">
-                            <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">{formatINR(ev.currentPrice)}</div>
-                            <div className={ev.dayChangePct >= 0 ? 'text-emerald-600 dark:text-[#22C55E]' : 'text-red-600 dark:text-[#EF4444]'}>
-                              {ev.dayChangePct >= 0 ? '+' : ''}{ev.dayChangePct.toFixed(2)}%
+                            <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                              {formatINR(price)}
+                            </div>
+                            <div
+                              className={
+                                changePct >= 0
+                                  ? 'text-emerald-600 dark:text-[#22C55E]'
+                                  : 'text-red-600 dark:text-[#EF4444]'
+                              }
+                            >
+                              {changePct >= 0 ? '+' : ''}
+                              {changePct.toFixed(2)}%
                             </div>
                           </div>
+                        )}
+                        {onAskAboutStock && !ev && (
+                          <button
+                            type="button"
+                            aria-label={`Research ${sym} with AI`}
+                            onClick={() => onAskAboutStock(sym)}
+                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#3B82F6] hover:bg-[#3B82F6]/10 cursor-pointer"
+                          >
+                            <Sparkles className="w-4 h-4" aria-hidden="true" />
+                          </button>
                         )}
                         <button
                           type="button"
@@ -172,6 +263,11 @@ export function WatchlistView({
                       </div>
                     );
                   })}
+                  {quoteDate && (
+                    <p className="px-4 py-2 text-[10px] font-mono text-slate-500 dark:text-[#94A3B8]">
+                      Quotes synced from official NSE/BSE EOD archive ({quoteDate}).
+                    </p>
+                  )}
                 </div>
               )}
             </div>
