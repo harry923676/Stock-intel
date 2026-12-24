@@ -1,0 +1,6 @@
+{
+  "name": "StockIntel AI",
+  "description": "Responsive AI-powered Indian stock market intelligence dashboard with verified news analysis, technical and fundamental research, probabilistic impact forecasts, and grounded research assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

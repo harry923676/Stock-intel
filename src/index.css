@@ -1,0 +1,116 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas-dark: #0B1120;
+  --color-surface-dark: #111827;
+  --color-card-dark: #172033;
+  --color-positive: #22C55E;
+  --color-negative: #EF4444;
+  --color-neutral-accent: #94A3B8;
+  --color-warning: #F59E0B;
+  --color-accent: #3B82F6;
+  --color-accent-secondary: #8B5CF6;
+}
+
+:root {
+  color-scheme: light;
+  --si-bg: #F4F6FA;
+  --si-surface: #FFFFFF;
+  --si-card: #FFFFFF;
+  --si-subtle: #EDF1F7;
+  --si-border: #E2E8F0;
+  --si-text: #0F172A;
+  --si-muted: #475569;
+  --si-faint: #64748B;
+}
+
+.dark {
+  color-scheme: dark;
+  --si-bg: #0B1120;
+  --si-surface: #111827;
+  --si-card: #172033;
+  --si-subtle: #1E293B;
+  --si-border: #253249;
+  --si-text: #F8FAFC;
+  --si-muted: #CBD5E1;
+  --si-faint: #94A3B8;
+}
+
+html,
+body {
+  background-color: var(--si-bg);
+  color: var(--si-text);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.dark body {
+  letter-spacing: 0.006em;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Smooth horizontal strip scroll without ugly bars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Subtle custom scrollbars for analytical tables */
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  aside,
+  header,
+  .no-print,
+  .mobile-bottom-nav {
+    display: none !important;
+  }
+  main {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+}
