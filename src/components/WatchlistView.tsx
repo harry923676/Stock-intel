@@ -1,16 +1,34 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, Plus, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import {
+  Bell,
+  Cloud,
+  CloudOff,
+  Loader2,
+  Plus,
+  RefreshCw,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import type { SavedListedStockRecord, SavedStockInput } from '../lib/cloudStore';
 import { formatINR } from '../lib/quantEngine';
 import type { ScreenerStock } from '../lib/screenerEngine';
 import type { AlertRule, NewsIntelligenceEvent, Watchlist } from '../types/market';
+import { GoogleLogo } from './AuthButton';
 
 interface WatchlistViewProps {
   watchlists: Watchlist[];
   alertRules: AlertRule[];
   events: NewsIntelligenceEvent[];
+  savedStocksMeta?: Record<string, SavedListedStockRecord>;
+  cloudLoading?: boolean;
+  hasLocalListsToSync?: boolean;
+  syncingLocal?: boolean;
+  onSyncLocalToCloud?: () => Promise<void>;
   onAddWatchlist: (name: string) => void;
   onDeleteWatchlist: (id: string) => void;
-  onToggleSymbol: (watchlistId: string, symbol: string) => void;
+  onToggleSymbol: (watchlistId: string, symbol: string, metadata?: SavedStockInput) => void;
   onToggleAlert: (ruleId: string) => void;
   onSelectEvent: (eventId: string) => void;
   onOpenScreener?: () => void;
@@ -21,6 +39,11 @@ export function WatchlistView({
   watchlists,
   alertRules,
   events,
+  savedStocksMeta = {},
+  cloudLoading = false,
+  hasLocalListsToSync = false,
+  syncingLocal = false,
+  onSyncLocalToCloud,
   onAddWatchlist,
   onDeleteWatchlist,
   onToggleSymbol,
@@ -29,15 +52,28 @@ export function WatchlistView({
   onOpenScreener,
   onAskAboutStock,
 }: WatchlistViewProps) {
+  const { user, signingIn, signInWithGoogle } = useAuth();
   const [activeId, setActiveId] = useState(watchlists[0]?.id ?? '');
   const [newListName, setNewListName] = useState('');
   const [addSymbol, setAddSymbol] = useState('');
+  const [addingSymbol, setAddingSymbol] = useState(false);
   const [quotes, setQuotes] = useState<Record<string, ScreenerStock>>({});
   const [quoteDate, setQuoteDate] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!watchlists.some((w) => w.id === activeId)) {
+      setActiveId(watchlists[0]?.id ?? '');
+    }
+  }, [watchlists, activeId]);
 
   const currentList = watchlists.find((w) => w.id === activeId) ?? watchlists[0];
   const allSymbolsKey = useMemo(
     () => Array.from(new Set(watchlists.flatMap((w) => w.symbols))).sort().join(','),
+    [watchlists]
+  );
+
+  const totalSavedStocks = useMemo(
+    () => watchlists.reduce((acc, w) => acc + w.symbols.length, 0),
     [watchlists]
   );
 
@@ -57,7 +93,7 @@ export function WatchlistView({
         setQuoteDate(data.nseDate || data.bseDate || null);
       })
       .catch(() => {
-        // Silent fallback to demo data if offline
+        // Silent fallback to saved metadata or demo data if offline
       });
     return () => {
       active = false;
@@ -72,6 +108,50 @@ export function WatchlistView({
     setNewListName('');
   };
 
+  const handleAddSymbol = async () => {
+    const clean = addSymbol.trim().toUpperCase();
+    if (!clean || !currentList) return;
+    if (currentList.symbols.includes(clean)) {
+      setAddSymbol('');
+      return;
+    }
+
+    setAddingSymbol(true);
+    let metadata: SavedStockInput = { symbol: clean };
+    try {
+      const resp = await fetch('/api/screener/quotes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbols: [clean] }),
+      });
+      if (resp.ok) {
+        const payload = await resp.json();
+        const found: ScreenerStock | undefined = payload?.quotes?.[clean];
+        if (found) {
+          metadata = {
+            symbol: found.symbol,
+            companyName: found.name,
+            exchanges: found.exchanges,
+            bseCode: found.bseCode,
+            isin: found.isin,
+            segment: found.segment,
+            lastClose: found.close,
+            lastChangePct: found.changePct,
+            tradeDate: found.tradeDate,
+          };
+          setQuotes((prev) => ({ ...prev, [found.symbol.toUpperCase()]: found }));
+        }
+      }
+    } catch {
+      // Save symbol even if EOD quote lookup is temporarily unavailable
+    } finally {
+      setAddingSymbol(false);
+    }
+
+    onToggleSymbol(currentList.id, metadata.symbol, metadata);
+    setAddSymbol('');
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -79,29 +159,93 @@ export function WatchlistView({
           Watchlists &amp; Alerts
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-[#94A3B8]">
-          Saved locally in your browser. Configure impact thresholds and alert channels.
+          {user
+            ? 'Synced across devices with your Google account. Configure impact thresholds and alert channels.'
+            : 'Saved locally in your browser. Sign in with Google to back up your watchlists and listed stocks.'}
         </p>
       </div>
+
+      {/* Cloud Sync / Google Sign-In Banner */}
+      {user ? (
+        <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <Cloud className="w-4 h-4 text-emerald-600 dark:text-[#22C55E] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+            <div className="min-w-0 text-xs">
+              <p className="font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+                Synced to {user.email}
+              </p>
+              <p className="text-slate-600 dark:text-[#94A3B8]">
+                {cloudLoading
+                  ? 'Loading cloud watchlists...'
+                  : `${watchlists.length} watchlist${watchlists.length === 1 ? '' : 's'} · ${totalSavedStocks} listed stock${totalSavedStocks === 1 ? '' : 's'} saved`}
+              </p>
+            </div>
+          </div>
+
+          {hasLocalListsToSync && onSyncLocalToCloud && (
+            <button
+              type="button"
+              onClick={() => void onSyncLocalToCloud()}
+              disabled={syncingLocal}
+              className="min-h-[38px] px-3.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white disabled:opacity-60 shrink-0 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingLocal ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span>{syncingLocal ? 'Syncing...' : 'Sync Local Lists to Cloud'}</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="p-4 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <CloudOff className="w-4 h-4 text-[#3B82F6] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+            <div className="min-w-0 text-xs">
+              <p className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                Local browser storage only
+              </p>
+              <p className="text-slate-600 dark:text-[#94A3B8]">
+                Sign in with Google to persist your watchlists, NSE/BSE listed stocks, and alert rules in the cloud.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void signInWithGoogle()}
+            disabled={signingIn}
+            className="min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white disabled:opacity-60 shrink-0 cursor-pointer"
+          >
+            {signingIn ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <span className="p-0.5 rounded bg-white">
+                <GoogleLogo className="w-3.5 h-3.5" />
+              </span>
+            )}
+            <span>Sign in with Google</span>
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Watchlist Manager */}
         <div className="lg:col-span-7 space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            {watchlists.map((wl) => (
-              <button
-                key={wl.id}
-                type="button"
-                onClick={() => setActiveId(wl.id)}
-                className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                  currentList?.id === wl.id
-                    ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                    : 'border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-700 dark:text-slate-300'
-                }`}
-              >
-                {wl.name} ({wl.symbols.length})
-              </button>
-            ))}
-          </div>
+          {watchlists.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {watchlists.map((wl) => (
+                <button
+                  key={wl.id}
+                  type="button"
+                  onClick={() => setActiveId(wl.id)}
+                  className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                    currentList?.id === wl.id
+                      ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
+                      : 'border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {wl.name} ({wl.symbols.length})
+                </button>
+              ))}
+            </div>
+          )}
 
           <form onSubmit={handleCreate} className="flex items-center gap-2">
             <label htmlFor="new-wl-input" className="sr-only">New watchlist name</label>
@@ -110,7 +254,7 @@ export function WatchlistView({
               type="text"
               value={newListName}
               onChange={(e) => setNewListName(e.target.value)}
-              placeholder="Create new watchlist (e.g. Defence, Swing)..."
+              placeholder="New watchlist name (e.g. Defence)"
               className="flex-1 min-h-[42px] px-3 text-sm rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-900 dark:text-[#F8FAFC]"
             />
             <button
@@ -121,6 +265,38 @@ export function WatchlistView({
               <span>Add List</span>
             </button>
           </form>
+
+          {!currentList && !cloudLoading && (
+            <div className="p-8 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-center space-y-3">
+              <p className="text-sm font-medium text-slate-900 dark:text-[#F8FAFC]">
+                No watchlists saved to your account yet.
+              </p>
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                Create a watchlist above, or sync your existing local lists from this browser.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {hasLocalListsToSync && onSyncLocalToCloud && (
+                  <button
+                    type="button"
+                    onClick={() => void onSyncLocalToCloud()}
+                    disabled={syncingLocal}
+                    className="min-h-[38px] px-4 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white cursor-pointer"
+                  >
+                    Sync Local Lists to Cloud
+                  </button>
+                )}
+                {onOpenScreener && (
+                  <button
+                    type="button"
+                    onClick={onOpenScreener}
+                    className="min-h-[38px] px-4 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 hover:border-[#3B82F6] cursor-pointer"
+                  >
+                    Browse All NSE/BSE Stocks
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {currentList && (
             <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] overflow-hidden">
@@ -135,8 +311,14 @@ export function WatchlistView({
                     aria-label="Add any NSE or BSE symbol"
                     value={addSymbol}
                     onChange={(e) => setAddSymbol(e.target.value.toUpperCase())}
-                    placeholder="Symbol / BSE code"
-                    className="w-36 min-h-[36px] px-2.5 text-xs font-mono uppercase rounded-md border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleAddSymbol();
+                      }
+                    }}
+                    placeholder="Symbol or BSE"
+                    className="w-40 min-h-[36px] px-2.5 text-xs font-mono uppercase rounded-md border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
                   />
                   <datalist id="watchlist-symbol-suggestions">
                     {events.map((ev) => (
@@ -147,17 +329,11 @@ export function WatchlistView({
                   </datalist>
                   <button
                     type="button"
-                    onClick={() => {
-                      const clean = addSymbol.trim().toUpperCase();
-                      if (!clean) return;
-                      if (!currentList.symbols.includes(clean)) {
-                        onToggleSymbol(currentList.id, clean);
-                      }
-                      setAddSymbol('');
-                    }}
-                    className="min-h-[36px] px-3 text-xs font-medium rounded-md bg-slate-900 dark:bg-[#F8FAFC] text-white dark:text-[#0B1120] cursor-pointer"
+                    onClick={() => void handleAddSymbol()}
+                    disabled={addingSymbol}
+                    className="min-h-[36px] px-3 text-xs font-medium rounded-md bg-slate-900 dark:bg-[#F8FAFC] text-white dark:text-[#0B1120] disabled:opacity-60 cursor-pointer"
                   >
-                    Add
+                    {addingSymbol ? '...' : 'Add'}
                   </button>
                   {onOpenScreener && (
                     <button
@@ -169,7 +345,7 @@ export function WatchlistView({
                       <span>Screen All</span>
                     </button>
                   )}
-                  {watchlists.length > 1 && (
+                  {(watchlists.length > 1 || user) && (
                     <button
                       type="button"
                       aria-label={`Delete watchlist ${currentList.name}`}
@@ -188,15 +364,34 @@ export function WatchlistView({
 
               {currentList.symbols.length === 0 ? (
                 <p className="p-6 text-sm text-center text-slate-500 dark:text-[#94A3B8]">
-                  No stocks in this watchlist yet. Use the dropdown above to track symbols.
+                  No stocks in this watchlist yet. Enter any NSE/BSE symbol above or pick stocks from the Screener.
                 </p>
               ) : (
                 <div className="divide-y divide-slate-200 dark:divide-[#253249]">
                   {currentList.symbols.map((sym) => {
+                    const upper = sym.toUpperCase();
                     const ev = events.find((e) => e.symbol === sym);
-                    const live = quotes[sym.toUpperCase()];
-                    const price = live ? live.close : ev?.currentPrice;
-                    const changePct = live ? live.changePct : ev?.dayChangePct;
+                    const live = quotes[upper];
+                    const meta = savedStocksMeta[`${currentList.id}::${upper}`] ?? savedStocksMeta[upper];
+                    const price = live
+                      ? live.close
+                      : meta && meta.lastClose > 0
+                      ? meta.lastClose
+                      : ev?.currentPrice;
+                    const changePct = live
+                      ? live.changePct
+                      : meta && meta.lastClose > 0
+                      ? meta.lastChangePct
+                      : ev?.dayChangePct;
+                    const exchangeTag = live?.exchanges ?? meta?.exchanges;
+                    const subtitle = live
+                      ? `${live.name} · EOD ${live.tradeDate}`
+                      : meta?.companyName && meta.companyName !== upper
+                      ? `${meta.companyName}${meta.tradeDate ? ` · Saved ${meta.tradeDate}` : ''}`
+                      : ev
+                      ? `${ev.companyName} · ${ev.verificationStatus}`
+                      : 'Tracking symbol';
+
                     return (
                       <div key={sym} className="p-4 flex items-center justify-between gap-3">
                         <button
@@ -211,18 +406,19 @@ export function WatchlistView({
                             <span className="font-mono text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">
                               {sym}
                             </span>
-                            {live && (
+                            {exchangeTag && (
                               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#0B1120] text-slate-600 dark:text-[#94A3B8]">
-                                {live.exchanges}
+                                {exchangeTag}
+                              </span>
+                            )}
+                            {meta?.segment === 'SME' && (
+                              <span className="text-[10px] font-semibold text-amber-700 dark:text-[#F59E0B]">
+                                SME
                               </span>
                             )}
                           </div>
                           <div className="text-xs text-slate-500 dark:text-[#94A3B8] truncate">
-                            {live
-                              ? `${live.name} · EOD ${live.tradeDate}`
-                              : ev
-                              ? `${ev.companyName} · ${ev.verificationStatus}`
-                              : 'Tracking symbol'}
+                            {subtitle}
                           </div>
                         </button>
                         {price !== undefined && changePct !== undefined && (
@@ -319,3 +515,4 @@ export function WatchlistView({
     </div>
   );
 }
+

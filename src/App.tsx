@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Bookmark,
@@ -12,6 +12,7 @@ import {
   Sun,
   TrendingUp,
 } from 'lucide-react';
+import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
   DEFAULT_ALERT_RULES,
   DEMO_INDICES,
@@ -19,6 +20,7 @@ import {
   DEMO_PERFORMANCE_LEDGER,
 } from './data/demoData';
 import { AssistantView } from './components/AssistantView';
+import { AuthButton } from './components/AuthButton';
 import { CalendarView } from './components/CalendarView';
 import { DashboardView } from './components/DashboardView';
 import { MarketTicker } from './components/MarketTicker';
@@ -28,6 +30,20 @@ import { ScreenerView } from './components/ScreenerView';
 import { SettingsView } from './components/SettingsView';
 import { StockAnalysisView } from './components/StockAnalysisView';
 import { WatchlistView } from './components/WatchlistView';
+import { useAuth } from './contexts/AuthContext';
+import {
+  createWatchlistCloud,
+  deleteWatchlistCloud,
+  removeStockCloud,
+  saveStockCloud,
+  syncLocalListsToCloud,
+  upsertAlertRuleCloud,
+  type CloudWatchlistRecord,
+  type SavedListedStockRecord,
+  type SavedStockInput,
+} from './lib/cloudStore';
+import { db, handleFirestoreError, OperationType } from './lib/firebase';
+import { buildSavedStockDocId, sanitizeDocId } from './lib/firestoreValidation';
 import type { AlertRule, NavView, TimeZoneCode, Watchlist } from './types/market';
 
 const STORAGE_KEY_WATCHLISTS = 'stockintel_watchlists_v1';
@@ -49,6 +65,7 @@ function loadJson<T>(key: string, fallback: T): T {
 }
 
 export default function App() {
+  const { user, authReady, authError, clearAuthError } = useAuth();
   const [theme, setTheme] = useState<'dark' | 'light'>(() =>
     loadJson<'dark' | 'light'>(STORAGE_KEY_THEME, 'dark')
   );
@@ -65,12 +82,25 @@ export default function App() {
     key: number;
   }>({ key: 0 });
 
-  const [watchlists, setWatchlists] = useState<Watchlist[]>(() =>
+  // Local fallback state (used when signed out and as source for optional 1-click cloud sync)
+  const [localWatchlists, setLocalWatchlists] = useState<Watchlist[]>(() =>
     loadJson<Watchlist[]>(STORAGE_KEY_WATCHLISTS, DEFAULT_WATCHLISTS)
   );
-  const [alertRules, setAlertRules] = useState<AlertRule[]>(() =>
+  const [localAlertRules, setLocalAlertRules] = useState<AlertRule[]>(() =>
     loadJson<AlertRule[]>(STORAGE_KEY_ALERTS, DEFAULT_ALERT_RULES)
   );
+
+  // Cloud state synced from Firestore when signed in
+  const [cloudWatchlists, setCloudWatchlists] = useState<CloudWatchlistRecord[]>([]);
+  const [cloudSavedStocks, setCloudSavedStocks] = useState<SavedListedStockRecord[]>([]);
+  const [cloudAlertRules, setCloudAlertRules] = useState<AlertRule[]>([]);
+  const [cloudLoadedFlags, setCloudLoadedFlags] = useState({
+    watchlists: false,
+    stocks: false,
+  });
+  const [syncingLocal, setSyncingLocal] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   // Sync Tailwind v4 .dark class on <html>
   useEffect(() => {
@@ -94,28 +124,229 @@ export default function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY_WATCHLISTS, JSON.stringify(watchlists));
+      window.localStorage.setItem(STORAGE_KEY_WATCHLISTS, JSON.stringify(localWatchlists));
     } catch {
       // Ignore
     }
-  }, [watchlists]);
+  }, [localWatchlists]);
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify(alertRules));
+      window.localStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify(localAlertRules));
     } catch {
       // Ignore
     }
-  }, [alertRules]);
+  }, [localAlertRules]);
+
+  // Bounded Firestore onSnapshot listeners gated on authReady && user?.uid
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user) {
+      setCloudWatchlists([]);
+      setCloudSavedStocks([]);
+      setCloudAlertRules([]);
+      setCloudLoadedFlags({ watchlists: false, stocks: false });
+      return;
+    }
+
+    const uid = user.uid;
+    const wlPath = `users/${uid}/watchlists`;
+    const stockPath = `users/${uid}/savedStocks`;
+    const alertPath = `users/${uid}/alertRules`;
+
+    const wlQuery = query(
+      collection(db, 'users', uid, 'watchlists'),
+      where('ownerId', '==', uid),
+      limit(50)
+    );
+    const unsubWl = onSnapshot(
+      wlQuery,
+      (snap) => {
+        const rows: CloudWatchlistRecord[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            ownerId: String(data.ownerId ?? uid),
+            name: String(data.name ?? 'Untitled'),
+          };
+        });
+        setCloudWatchlists(rows);
+        setCloudLoadedFlags((f) => ({ ...f, watchlists: true }));
+      },
+      (err) => {
+        setSyncError('Could not load your cloud watchlists.');
+        handleFirestoreError(err, OperationType.LIST, wlPath);
+      }
+    );
+
+    const stockQuery = query(
+      collection(db, 'users', uid, 'savedStocks'),
+      where('ownerId', '==', uid),
+      limit(300)
+    );
+    const unsubStocks = onSnapshot(
+      stockQuery,
+      (snap) => {
+        const rows: SavedListedStockRecord[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            ownerId: String(data.ownerId ?? uid),
+            watchlistId: String(data.watchlistId ?? ''),
+            symbol: String(data.symbol ?? ''),
+            companyName: String(data.companyName ?? data.symbol ?? ''),
+            exchanges:
+              data.exchanges === 'NSE' || data.exchanges === 'BSE' || data.exchanges === 'NSE+BSE'
+                ? data.exchanges
+                : 'NSE',
+            bseCode: typeof data.bseCode === 'string' ? data.bseCode : undefined,
+            isin: typeof data.isin === 'string' ? data.isin : undefined,
+            segment:
+              data.segment === 'MAINBOARD' || data.segment === 'SME' || data.segment === 'OTHER'
+                ? data.segment
+                : 'MAINBOARD',
+            lastClose: Number(data.lastClose ?? 0),
+            lastChangePct: Number(data.lastChangePct ?? 0),
+            tradeDate: String(data.tradeDate ?? ''),
+          };
+        });
+        setCloudSavedStocks(rows);
+        setCloudLoadedFlags((f) => ({ ...f, stocks: true }));
+      },
+      (err) => {
+        setSyncError('Could not load your saved listed stocks.');
+        handleFirestoreError(err, OperationType.LIST, stockPath);
+      }
+    );
+
+    const alertQuery = query(
+      collection(db, 'users', uid, 'alertRules'),
+      where('ownerId', '==', uid),
+      limit(30)
+    );
+    const unsubAlerts = onSnapshot(
+      alertQuery,
+      (snap) => {
+        const rows: AlertRule[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            label: String(data.label ?? ''),
+            enabled: Boolean(data.enabled),
+            minImpactPct: Number(data.minImpactPct ?? 0),
+            minConfidence: data.minConfidence as AlertRule['minConfidence'],
+            channel: data.channel as AlertRule['channel'],
+            frequency: data.frequency as AlertRule['frequency'],
+          };
+        });
+        setCloudAlertRules(rows);
+      },
+      (err) => {
+        setSyncError('Could not load your alert preferences.');
+        handleFirestoreError(err, OperationType.LIST, alertPath);
+      }
+    );
+
+    return () => {
+      unsubWl();
+      unsubStocks();
+      unsubAlerts();
+    };
+  }, [authReady, user]);
+
+  // Derived active watchlists & alert rules (Cloud when signed in, localStorage when signed out)
+  const watchlists = useMemo<Watchlist[]>(() => {
+    if (!user) return localWatchlists;
+    return cloudWatchlists.map((wl) => ({
+      id: wl.id,
+      name: wl.name,
+      symbols: cloudSavedStocks
+        .filter((s) => s.watchlistId === wl.id)
+        .map((s) => s.symbol)
+        .sort(),
+    }));
+  }, [user, localWatchlists, cloudWatchlists, cloudSavedStocks]);
+
+  const savedStocksMeta = useMemo<Record<string, SavedListedStockRecord>>(() => {
+    const map: Record<string, SavedListedStockRecord> = {};
+    for (const s of cloudSavedStocks) {
+      const upper = s.symbol.toUpperCase();
+      map[`${s.watchlistId}::${upper}`] = s;
+      if (!map[upper]) map[upper] = s;
+    }
+    return map;
+  }, [cloudSavedStocks]);
+
+  const alertRules = useMemo<AlertRule[]>(() => {
+    if (!user || cloudAlertRules.length === 0) return localAlertRules;
+    const cloudById = new Map(cloudAlertRules.map((r) => [r.id, r]));
+    return localAlertRules.map((def) => cloudById.get(sanitizeDocId(def.id, 'rule')) ?? def);
+  }, [user, localAlertRules, cloudAlertRules]);
+
+  const existingCloudWatchlistIds = useMemo(
+    () => new Set(cloudWatchlists.map((w) => w.id)),
+    [cloudWatchlists]
+  );
+
+  const existingCloudStockIds = useMemo(
+    () => new Set(cloudSavedStocks.map((s) => s.id)),
+    [cloudSavedStocks]
+  );
+
+  const hasLocalListsToSync = useMemo(() => {
+    if (!user || !cloudLoadedFlags.watchlists || !cloudLoadedFlags.stocks) return false;
+    for (const wl of localWatchlists) {
+      const wlId = sanitizeDocId(wl.id, 'wl');
+      if (!existingCloudWatchlistIds.has(wlId)) return true;
+      for (const sym of wl.symbols) {
+        const stockId = buildSavedStockDocId(wlId, sym.toUpperCase());
+        if (!existingCloudStockIds.has(stockId)) return true;
+      }
+    }
+    return false;
+  }, [
+    user,
+    cloudLoadedFlags,
+    localWatchlists,
+    existingCloudWatchlistIds,
+    existingCloudStockIds,
+  ]);
 
   const allWatchlistSymbols = useMemo(
     () => Array.from(new Set(watchlists.flatMap((w) => w.symbols))),
     [watchlists]
   );
 
+  const totalSavedStocksCount = useMemo(
+    () => watchlists.reduce((acc, w) => acc + w.symbols.length, 0),
+    [watchlists]
+  );
+
   const selectedEvent = useMemo(
     () => DEMO_NEWS_EVENTS.find((e) => e.id === selectedEventId) ?? DEMO_NEWS_EVENTS[0],
     [selectedEventId]
+  );
+
+  const buildStockFallbackMeta = useCallback(
+    (symbol: string, provided?: SavedStockInput): SavedStockInput => {
+      if (provided) return { ...provided, symbol: provided.symbol.toUpperCase() };
+      const upper = symbol.trim().toUpperCase();
+      const ev = DEMO_NEWS_EVENTS.find((e) => e.symbol.toUpperCase() === upper);
+      if (ev) {
+        return {
+          symbol: ev.symbol,
+          companyName: ev.companyName,
+          exchanges: 'NSE+BSE',
+          bseCode: ev.bseCode,
+          segment: 'MAINBOARD',
+          lastClose: ev.currentPrice,
+          lastChangePct: ev.dayChangePct,
+          tradeDate: ev.lastUpdatedAt.slice(0, 10),
+        };
+      }
+      return { symbol: upper };
+    },
+    []
   );
 
   const handleSelectEvent = (id: string) => {
@@ -134,33 +365,172 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleTogglePrimaryWatchlist = (symbol: string) => {
-    setWatchlists((prev) => {
-      if (prev.length === 0) {
-        return [{ id: 'wl-core', name: 'Core Research', symbols: [symbol] }];
-      }
-      const first = prev[0];
-      const exists = first.symbols.includes(symbol);
-      const updated = {
-        ...first,
-        symbols: exists ? first.symbols.filter((s) => s !== symbol) : [...first.symbols, symbol],
-      };
-      return [updated, ...prev.slice(1)];
-    });
-  };
+  const handleTogglePrimaryWatchlist = useCallback(
+    (symbol: string, metadata?: SavedStockInput) => {
+      const upper = symbol.trim().toUpperCase();
+      if (!upper) return;
 
-  const handleToggleWatchlistSymbol = (wlId: string, symbol: string) => {
-    setWatchlists((prev) =>
-      prev.map((w) => {
-        if (w.id !== wlId) return w;
-        const exists = w.symbols.includes(symbol);
-        return {
-          ...w,
-          symbols: exists ? w.symbols.filter((s) => s !== symbol) : [...w.symbols, symbol],
+      if (!user) {
+        setLocalWatchlists((prev) => {
+          if (prev.length === 0) {
+            return [{ id: 'wl-core', name: 'Core Research', symbols: [upper] }];
+          }
+          const first = prev[0];
+          const exists = first.symbols.includes(upper);
+          const updated = {
+            ...first,
+            symbols: exists ? first.symbols.filter((s) => s !== upper) : [...first.symbols, upper],
+          };
+          return [updated, ...prev.slice(1)];
+        });
+        return;
+      }
+
+      setSyncError(null);
+      void (async () => {
+        try {
+          let targetWlId = cloudWatchlists[0]?.id;
+          if (!targetWlId) {
+            targetWlId = await createWatchlistCloud(user.uid, 'wl-core', 'Core Research');
+          }
+          const alreadySaved = cloudSavedStocks.some(
+            (s) => s.watchlistId === targetWlId && s.symbol.toUpperCase() === upper
+          );
+          if (alreadySaved) {
+            await removeStockCloud(user.uid, targetWlId, upper);
+          } else {
+            await saveStockCloud(user.uid, targetWlId, buildStockFallbackMeta(upper, metadata));
+          }
+        } catch (err) {
+          setSyncError(err instanceof Error ? 'Failed to update cloud watchlist.' : 'Cloud sync error.');
+        }
+      })();
+    },
+    [user, cloudWatchlists, cloudSavedStocks, buildStockFallbackMeta]
+  );
+
+  const handleToggleWatchlistSymbol = useCallback(
+    (wlId: string, symbol: string, metadata?: SavedStockInput) => {
+      const upper = symbol.trim().toUpperCase();
+      if (!upper) return;
+
+      if (!user) {
+        setLocalWatchlists((prev) =>
+          prev.map((w) => {
+            if (w.id !== wlId) return w;
+            const exists = w.symbols.includes(upper);
+            return {
+              ...w,
+              symbols: exists ? w.symbols.filter((s) => s !== upper) : [...w.symbols, upper],
+            };
+          })
+        );
+        return;
+      }
+
+      setSyncError(null);
+      void (async () => {
+        try {
+          const alreadySaved = cloudSavedStocks.some(
+            (s) => s.watchlistId === wlId && s.symbol.toUpperCase() === upper
+          );
+          if (alreadySaved) {
+            await removeStockCloud(user.uid, wlId, upper);
+          } else {
+            await saveStockCloud(user.uid, wlId, buildStockFallbackMeta(upper, metadata));
+          }
+        } catch (err) {
+          setSyncError(err instanceof Error ? 'Failed to update listed stock in cloud.' : 'Cloud sync error.');
+        }
+      })();
+    },
+    [user, cloudSavedStocks, buildStockFallbackMeta]
+  );
+
+  const handleAddWatchlist = useCallback(
+    (name: string) => {
+      const newId = `wl-${Date.now()}`;
+      if (!user) {
+        setLocalWatchlists((prev) => [...prev, { id: newId, name, symbols: [] }]);
+        return;
+      }
+      setSyncError(null);
+      void createWatchlistCloud(user.uid, newId, name).catch(() => {
+        setSyncError('Failed to create watchlist in cloud.');
+      });
+    },
+    [user]
+  );
+
+  const handleDeleteWatchlist = useCallback(
+    (id: string) => {
+      if (!user) {
+        setLocalWatchlists((prev) => prev.filter((w) => w.id !== id));
+        return;
+      }
+      setSyncError(null);
+      const childIds = cloudSavedStocks.filter((s) => s.watchlistId === id).map((s) => s.id);
+      void deleteWatchlistCloud(user.uid, id, childIds).catch(() => {
+        setSyncError('Failed to delete watchlist from cloud.');
+      });
+    },
+    [user, cloudSavedStocks]
+  );
+
+  const handleToggleAlert = useCallback(
+    (ruleId: string) => {
+      const target = alertRules.find((r) => r.id === ruleId);
+      if (!target) return;
+      const updated: AlertRule = { ...target, enabled: !target.enabled };
+      if (!user) {
+        setLocalAlertRules((prev) => prev.map((r) => (r.id === ruleId ? updated : r)));
+        return;
+      }
+      setSyncError(null);
+      void upsertAlertRuleCloud(user.uid, updated).catch(() => {
+        setSyncError('Failed to save alert preference to cloud.');
+      });
+    },
+    [user, alertRules]
+  );
+
+  const handleSyncLocalToCloud = useCallback(async () => {
+    if (!user) return;
+    setSyncingLocal(true);
+    setSyncError(null);
+    setSyncNotice(null);
+    try {
+      const metaMap: Record<string, SavedStockInput> = {};
+      for (const ev of DEMO_NEWS_EVENTS) {
+        metaMap[ev.symbol.toUpperCase()] = {
+          symbol: ev.symbol,
+          companyName: ev.companyName,
+          exchanges: 'NSE+BSE',
+          bseCode: ev.bseCode,
+          segment: 'MAINBOARD',
+          lastClose: ev.currentPrice,
+          lastChangePct: ev.dayChangePct,
+          tradeDate: ev.lastUpdatedAt.slice(0, 10),
         };
-      })
-    );
-  };
+      }
+      const res = await syncLocalListsToCloud({
+        uid: user.uid,
+        localWatchlists,
+        localAlerts: localAlertRules,
+        existingCloudWatchlistIds,
+        existingCloudStockIds,
+        metadataBySymbol: metaMap,
+      });
+      setSyncNotice(
+        `Synced ${res.watchlistsSynced} list${res.watchlistsSynced === 1 ? '' : 's'} and ${res.stocksSynced} stock${res.stocksSynced === 1 ? '' : 's'} to your Google account.`
+      );
+      window.setTimeout(() => setSyncNotice(null), 5000);
+    } catch {
+      setSyncError('Could not sync local watchlists to cloud. Please try again.');
+    } finally {
+      setSyncingLocal(false);
+    }
+  }, [user, localWatchlists, localAlertRules, existingCloudWatchlistIds, existingCloudStockIds]);
 
   const navItems: Array<{ id: NavView; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
@@ -250,7 +620,7 @@ export default function App() {
               type="button"
               onClick={() => setTimeZone(timeZone === 'IST' ? 'UTC' : timeZone === 'UTC' ? 'EST' : 'IST')}
               aria-label={`Switch timezone from ${timeZone}`}
-              className="min-h-[38px] px-2.5 text-xs font-mono font-semibold rounded-lg border border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172033] whitespace-nowrap cursor-pointer"
+              className="hidden sm:inline-flex min-h-[38px] px-2.5 items-center text-xs font-mono font-semibold rounded-lg border border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172033] whitespace-nowrap cursor-pointer"
             >
               {timeZone}
             </button>
@@ -266,6 +636,7 @@ export default function App() {
                 <Moon className="w-4 h-4" aria-hidden="true" />
               )}
             </button>
+            <AuthButton onOpenWatchlists={() => setView('watchlist')} />
             <button
               type="button"
               onClick={() => setView('settings')}
@@ -305,6 +676,41 @@ export default function App() {
 
         {/* Workspace Viewport */}
         <main className="flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-24 lg:pb-8">
+          {(authError || syncError) && (
+            <div
+              role="alert"
+              className="mb-4 px-4 py-2.5 rounded-xl border border-red-500/40 bg-red-50 dark:bg-[#EF4444]/10 text-xs text-red-700 dark:text-[#EF4444] flex items-start justify-between gap-3"
+            >
+              <span>{authError || syncError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  clearAuthError();
+                  setSyncError(null);
+                }}
+                className="font-semibold underline shrink-0 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {syncNotice && (
+            <div
+              role="status"
+              className="mb-4 px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/10 text-xs text-emerald-700 dark:text-[#22C55E] flex items-center justify-between gap-3"
+            >
+              <span>{syncNotice}</span>
+              <button
+                type="button"
+                onClick={() => setSyncNotice(null)}
+                className="font-semibold underline shrink-0 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {view === 'dashboard' && (
             <DashboardView
               events={DEMO_NEWS_EVENTS}
@@ -378,21 +784,15 @@ export default function App() {
               watchlists={watchlists}
               alertRules={alertRules}
               events={DEMO_NEWS_EVENTS}
-              onAddWatchlist={(name) =>
-                setWatchlists((prev) => [
-                  ...prev,
-                  { id: `wl-${Date.now()}`, name, symbols: [] },
-                ])
-              }
-              onDeleteWatchlist={(id) =>
-                setWatchlists((prev) => prev.filter((w) => w.id !== id))
-              }
+              savedStocksMeta={savedStocksMeta}
+              cloudLoading={Boolean(user) && (!cloudLoadedFlags.watchlists || !cloudLoadedFlags.stocks)}
+              hasLocalListsToSync={hasLocalListsToSync}
+              syncingLocal={syncingLocal}
+              onSyncLocalToCloud={handleSyncLocalToCloud}
+              onAddWatchlist={handleAddWatchlist}
+              onDeleteWatchlist={handleDeleteWatchlist}
               onToggleSymbol={handleToggleWatchlistSymbol}
-              onToggleAlert={(ruleId) =>
-                setAlertRules((prev) =>
-                  prev.map((r) => (r.id === ruleId ? { ...r, enabled: !r.enabled } : r))
-                )
-              }
+              onToggleAlert={handleToggleAlert}
               onSelectEvent={handleSelectEvent}
               onOpenScreener={() => {
                 setView('screener');
@@ -414,6 +814,8 @@ export default function App() {
             <SettingsView
               theme={theme}
               timeZone={timeZone}
+              watchlistCount={watchlists.length}
+              savedStockCount={totalSavedStocksCount}
               onChangeTheme={setTheme}
               onChangeTimeZone={setTimeZone}
             />

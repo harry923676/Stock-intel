@@ -1,0 +1,244 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile storing account metadata isolated to the owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name from Google Sign-In."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified Google account email address (PII, owner-only)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional profile photo HTTPS URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "UserWatchlist": {
+      "title": "UserWatchlist",
+      "description": "Named watchlist owned by a specific signed-in user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name for the watchlist."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": ["ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "SavedListedStock": {
+      "title": "SavedListedStock",
+      "description": "A saved NSE/BSE listed stock associated with one of the user's watchlists.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "watchlistId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent watchlist document ID under the same user."
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9&._\\-]+$",
+          "description": "Normalized NSE/BSE ticker symbol."
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Company legal name."
+        },
+        "exchanges": {
+          "type": "string",
+          "enum": ["NSE", "BSE", "NSE+BSE"],
+          "description": "Exchange listing coverage."
+        },
+        "bseCode": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "Optional BSE numeric scrip code."
+        },
+        "isin": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Optional ISIN identifier."
+        },
+        "segment": {
+          "type": "string",
+          "enum": ["MAINBOARD", "SME", "OTHER"],
+          "description": "Market board segment."
+        },
+        "lastClose": {
+          "type": "number",
+          "description": "Last known EOD closing price in INR."
+        },
+        "lastChangePct": {
+          "type": "number",
+          "description": "Last known daily percent change."
+        },
+        "tradeDate": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "EOD trade date (YYYY-MM-DD)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "watchlistId",
+        "symbol",
+        "companyName",
+        "exchanges",
+        "segment",
+        "lastClose",
+        "lastChangePct",
+        "tradeDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserAlertRule": {
+      "title": "UserAlertRule",
+      "description": "Alert notification preference toggled by the user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Human-readable rule description."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the alert rule is active."
+        },
+        "minImpactPct": {
+          "type": "number",
+          "description": "Minimum impact percentage threshold."
+        },
+        "minConfidence": {
+          "type": "string",
+          "enum": ["Very High", "High", "Moderate", "Low", "Insufficient evidence"],
+          "description": "Minimum confidence level required."
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["Web", "Push", "Email", "Telegram"],
+          "description": "Preferred delivery channel."
+        },
+        "frequency": {
+          "type": "string",
+          "enum": ["Instant", "Hourly Digest", "End of Day"],
+          "description": "Preferred alert frequency."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "label",
+        "enabled",
+        "minImpactPct",
+        "minConfidence",
+        "channel",
+        "frequency",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile isolated strictly to the authenticated owner."
+    },
+    "/users/{userId}/watchlists/{watchlistId}": {
+      "schema": { "$ref": "#/entities/UserWatchlist" },
+      "description": "User-owned named watchlists."
+    },
+    "/users/{userId}/savedStocks/{stockId}": {
+      "schema": { "$ref": "#/entities/SavedListedStock" },
+      "description": "Individual NSE/BSE listed stocks saved under a user's watchlists."
+    },
+    "/users/{userId}/alertRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/UserAlertRule" },
+      "description": "User-owned alert threshold preferences."
+    }
+  }
+}

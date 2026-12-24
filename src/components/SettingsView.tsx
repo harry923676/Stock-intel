@@ -1,10 +1,15 @@
-import { Moon, ShieldCheck, Sun } from 'lucide-react';
+import { Cloud, Loader2, LogOut, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { SOURCE_COVERAGE_STATUS } from '../data/demoData';
+import { sanitizePhotoUrl } from '../lib/firestoreValidation';
 import type { TimeZoneCode } from '../types/market';
+import { GoogleLogo } from './AuthButton';
 
 interface SettingsViewProps {
   theme: 'dark' | 'light';
   timeZone: TimeZoneCode;
+  watchlistCount?: number;
+  savedStockCount?: number;
   onChangeTheme: (theme: 'dark' | 'light') => void;
   onChangeTimeZone: (tz: TimeZoneCode) => void;
 }
@@ -12,9 +17,14 @@ interface SettingsViewProps {
 export function SettingsView({
   theme,
   timeZone,
+  watchlistCount = 0,
+  savedStockCount = 0,
   onChangeTheme,
   onChangeTimeZone,
 }: SettingsViewProps) {
+  const { user, signingIn, authError, signInWithGoogle, signOutUser, clearAuthError } = useAuth();
+  const safePhoto = sanitizePhotoUrl(user?.photoURL);
+
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
@@ -22,8 +32,84 @@ export function SettingsView({
           Settings, Sources &amp; Compliance
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-[#94A3B8]">
-          Display preferences, source hierarchy coverage, and regulatory transparency disclosures.
+          Account sync, display preferences, source hierarchy coverage, and regulatory transparency disclosures.
         </p>
+      </div>
+
+      {/* Account & Cloud Sync */}
+      <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            {user ? (
+              safePhoto ? (
+                <img
+                  src={safePhoto}
+                  alt=""
+                  className="w-10 h-10 rounded-full object-cover shrink-0 border border-slate-200 dark:border-[#253249]"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-10 h-10 rounded-full bg-[#3B82F6] text-white text-sm font-bold flex items-center justify-center shrink-0">
+                  {(user.displayName || user.email || 'I').charAt(0).toUpperCase()}
+                </div>
+              )
+            ) : (
+              <div className="w-10 h-10 rounded-full bg-[#3B82F6]/12 text-[#3B82F6] flex items-center justify-center shrink-0">
+                <Cloud className="w-5 h-5" aria-hidden="true" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <h2 className="font-display text-sm font-bold text-slate-900 dark:text-[#F8FAFC] truncate">
+                {user ? user.displayName || 'Google Account' : 'Cloud Watchlist Sync'}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8] truncate">
+                {user
+                  ? `${user.email} · ${watchlistCount} lists · ${savedStockCount} listed stocks synced`
+                  : 'Sign in with Google to save your watchlists, NSE/BSE listed stocks, and alert preferences across devices.'}
+              </p>
+            </div>
+          </div>
+
+          {user ? (
+            <button
+              type="button"
+              onClick={() => void signOutUser()}
+              className="min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg border border-red-500/40 text-red-600 dark:text-[#EF4444] hover:bg-red-50 dark:hover:bg-[#EF4444]/10 shrink-0 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Sign out</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void signInWithGoogle()}
+              disabled={signingIn}
+              className="min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white disabled:opacity-60 shrink-0 cursor-pointer"
+            >
+              {signingIn ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <span className="p-0.5 rounded bg-white">
+                  <GoogleLogo className="w-3.5 h-3.5" />
+                </span>
+              )}
+              <span>Sign in with Google</span>
+            </button>
+          )}
+        </div>
+
+        {authError && (
+          <div className="flex items-start justify-between gap-3 p-3 rounded-lg border border-red-500/40 bg-red-50 dark:bg-[#EF4444]/10 text-xs text-red-700 dark:text-[#EF4444]">
+            <span>{authError}</span>
+            <button
+              type="button"
+              onClick={clearAuthError}
+              className="font-semibold underline shrink-0 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Preferences */}

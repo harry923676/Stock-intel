@@ -29,6 +29,7 @@ import {
   formatSignedPct,
   validateScenarioProbabilities,
 } from '../lib/quantEngine';
+import type { SavedStockInput } from '../lib/cloudStore';
 import type { NewsIntelligenceEvent, TimeZoneCode } from '../types/market';
 import { ImpactMeter } from './ImpactMeter';
 import { PriceChart } from './PriceChart';
@@ -64,7 +65,7 @@ interface StockAnalysisViewProps {
   allEvents: NewsIntelligenceEvent[];
   inWatchlist: boolean;
   timeZone: TimeZoneCode;
-  onToggleWatchlist: (symbol: string) => void;
+  onToggleWatchlist: (symbol: string, metadata?: SavedStockInput) => void;
   onBack: () => void;
   onSwitchEvent: (id: string) => void;
   onAskAboutStock: (symbol: string) => void;
@@ -143,7 +144,18 @@ export function StockAnalysisView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => onToggleWatchlist(event.symbol)}
+            onClick={() =>
+              onToggleWatchlist(event.symbol, {
+                symbol: event.symbol,
+                companyName: event.companyName,
+                exchanges: 'NSE+BSE',
+                bseCode: event.bseCode,
+                segment: 'MAINBOARD',
+                lastClose: event.currentPrice,
+                lastChangePct: event.dayChangePct,
+                tradeDate: event.lastUpdatedAt.slice(0, 10),
+              })
+            }
             className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
           >
             {inWatchlist ? (

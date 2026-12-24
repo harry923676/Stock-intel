@@ -1,0 +1,299 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — default deny everything not explicitly permitted below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val == request.time;
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string && url.size() <= 500 && (url.size() == 0 || url.matches('^https://.*'));
+    }
+
+    // Entity validation blueprints (synchronized with firebase-blueprint.json)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.email == request.auth.token.email
+        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserWatchlist(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedListedStock(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'watchlistId',
+          'symbol',
+          'companyName',
+          'exchanges',
+          'segment',
+          'lastClose',
+          'lastChangePct',
+          'tradeDate',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'watchlistId',
+          'symbol',
+          'companyName',
+          'exchanges',
+          'bseCode',
+          'isin',
+          'segment',
+          'lastClose',
+          'lastChangePct',
+          'tradeDate',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.watchlistId)
+        && data.symbol is string
+        && data.symbol.size() >= 1
+        && data.symbol.size() <= 32
+        && data.symbol.matches('^[A-Z0-9&._\\-]+$')
+        && data.companyName is string
+        && data.companyName.size() >= 1
+        && data.companyName.size() <= 160
+        && data.exchanges is string
+        && data.exchanges in ['NSE', 'BSE', 'NSE+BSE']
+        && (!('bseCode' in data) || (data.bseCode is string && data.bseCode.size() <= 16))
+        && (!('isin' in data) || (data.isin is string && data.isin.size() <= 20))
+        && data.segment is string
+        && data.segment in ['MAINBOARD', 'SME', 'OTHER']
+        && data.lastClose is number
+        && data.lastClose >= 0
+        && data.lastClose <= 10000000
+        && data.lastChangePct is number
+        && data.lastChangePct >= -100
+        && data.lastChangePct <= 10000
+        && data.tradeDate is string
+        && data.tradeDate.size() <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserAlertRule(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'label',
+          'enabled',
+          'minImpactPct',
+          'minConfidence',
+          'channel',
+          'frequency',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'label',
+          'enabled',
+          'minImpactPct',
+          'minConfidence',
+          'channel',
+          'frequency',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.label is string
+        && data.label.size() >= 1
+        && data.label.size() <= 140
+        && data.enabled is bool
+        && data.minImpactPct is number
+        && data.minImpactPct >= 0
+        && data.minImpactPct <= 100
+        && data.minConfidence is string
+        && data.minConfidence in ['Very High', 'High', 'Moderate', 'Low', 'Insufficient evidence']
+        && data.channel is string
+        && data.channel in ['Web', 'Push', 'Email', 'Telegram']
+        && data.frequency is string
+        && data.frequency in ['Instant', 'Hourly Digest', 'End of Day']
+        && data.updatedAt is timestamp;
+    }
+
+    // /users/{userId} — PII-isolated profile (owner only)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && isValidTimestamp(incoming().createdAt)
+        && isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && isValidTimestamp(incoming().updatedAt)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // /users/{userId}/watchlists/{watchlistId}
+      match /watchlists/{watchlistId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(watchlistId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(watchlistId)
+          && isValidUserWatchlist(incoming(), userId)
+          && isValidTimestamp(incoming().createdAt)
+          && isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(watchlistId)
+          && isValidUserWatchlist(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && isValidTimestamp(incoming().updatedAt)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(watchlistId);
+      }
+
+      // /users/{userId}/savedStocks/{stockId}
+      match /savedStocks/{stockId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(stockId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(stockId)
+          && isValidSavedListedStock(incoming(), userId)
+          && isValidTimestamp(incoming().createdAt)
+          && isValidTimestamp(incoming().updatedAt)
+          && exists(/databases/$(database)/documents/users/$(userId)/watchlists/$(incoming().watchlistId));
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(stockId)
+          && isValidSavedListedStock(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().watchlistId == existing().watchlistId
+          && incoming().symbol == existing().symbol
+          && incoming().createdAt == existing().createdAt
+          && isValidTimestamp(incoming().updatedAt)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'companyName',
+            'exchanges',
+            'bseCode',
+            'isin',
+            'segment',
+            'lastClose',
+            'lastChangePct',
+            'tradeDate',
+            'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(stockId);
+      }
+
+      // /users/{userId}/alertRules/{ruleId}
+      match /alertRules/{ruleId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(ruleId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(ruleId)
+          && isValidUserAlertRule(incoming(), userId)
+          && isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(ruleId)
+          && isValidUserAlertRule(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && isValidTimestamp(incoming().updatedAt)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'label',
+            'enabled',
+            'minImpactPct',
+            'minConfidence',
+            'channel',
+            'frequency',
+            'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(ruleId);
+      }
+    }
+  }
+}

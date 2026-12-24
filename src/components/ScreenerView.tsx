@@ -24,12 +24,13 @@ import type {
   ScreenerStock,
   ScreenerTrendFilter,
 } from '../lib/screenerEngine';
+import type { SavedStockInput } from '../lib/cloudStore';
 import type { NewsIntelligenceEvent } from '../types/market';
 
 interface ScreenerViewProps {
   watchlistSymbols: string[];
   featuredEvents: NewsIntelligenceEvent[];
-  onToggleWatchlist: (symbol: string) => void;
+  onToggleWatchlist: (symbol: string, metadata?: SavedStockInput) => void;
   onAskAboutStock: (symbol: string) => void;
   onSelectFeaturedEvent: (eventId: string) => void;
 }
@@ -934,7 +935,17 @@ export function ScreenerView({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onToggleWatchlist(s.symbol);
+                            onToggleWatchlist(s.symbol, {
+                              symbol: s.symbol,
+                              companyName: s.name,
+                              exchanges: s.exchanges,
+                              bseCode: s.bseCode,
+                              isin: s.isin,
+                              segment: s.segment,
+                              lastClose: s.close,
+                              lastChangePct: s.changePct,
+                              tradeDate: s.tradeDate,
+                            });
                           }}
                           aria-label={saved ? `Remove ${s.symbol} from watchlist` : `Add ${s.symbol} to watchlist`}
                           className={`min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg cursor-pointer ${
@@ -1021,7 +1032,17 @@ export function ScreenerView({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onToggleWatchlist(s.symbol);
+                        onToggleWatchlist(s.symbol, {
+                          symbol: s.symbol,
+                          companyName: s.name,
+                          exchanges: s.exchanges,
+                          bseCode: s.bseCode,
+                          isin: s.isin,
+                          segment: s.segment,
+                          lastClose: s.close,
+                          lastChangePct: s.changePct,
+                          tradeDate: s.tradeDate,
+                        });
                       }}
                       aria-label={saved ? `Remove ${s.symbol} from watchlist` : `Add ${s.symbol} to watchlist`}
                       className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg ${
@@ -1146,7 +1167,19 @@ export function ScreenerView({
           saved={watchlistSymbols.includes(selectedStock.symbol)}
           featuredEvent={featuredBySymbol.get(selectedStock.symbol.toUpperCase())}
           onClose={() => setSelectedStock(null)}
-          onToggleWatchlist={() => onToggleWatchlist(selectedStock.symbol)}
+          onToggleWatchlist={() =>
+            onToggleWatchlist(selectedStock.symbol, {
+              symbol: selectedStock.symbol,
+              companyName: selectedStock.name,
+              exchanges: selectedStock.exchanges,
+              bseCode: selectedStock.bseCode,
+              isin: selectedStock.isin,
+              segment: selectedStock.segment,
+              lastClose: selectedStock.close,
+              lastChangePct: selectedStock.changePct,
+              tradeDate: selectedStock.tradeDate,
+            })
+          }
           onAskAi={() => {
             const sym = selectedStock.symbol;
             setSelectedStock(null);
