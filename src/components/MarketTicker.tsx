@@ -3,9 +3,11 @@ import type { MarketIndex } from '../types/market';
 
 interface MarketTickerProps {
   indices: MarketIndex[];
+  isLive?: boolean;
+  onConnectBroker?: () => void;
 }
 
-export function MarketTicker({ indices }: MarketTickerProps) {
+export function MarketTicker({ indices, isLive = false, onConnectBroker }: MarketTickerProps) {
   return (
     <section
       aria-label="Market indices strip"
@@ -13,9 +15,24 @@ export function MarketTicker({ indices }: MarketTickerProps) {
     >
       <div className="flex items-center overflow-x-auto no-scrollbar divide-x divide-slate-200 dark:divide-[#253249]">
         <div className="px-3 py-2.5 shrink-0 bg-slate-50 dark:bg-[#0B1120]/60">
-          <span className="text-[11px] font-medium text-amber-700 dark:text-[#F59E0B] whitespace-nowrap">
-            Demo Data
-          </span>
+          {isLive ? (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-[#22C55E] whitespace-nowrap">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              Angel One Live
+            </span>
+          ) : onConnectBroker ? (
+            <button
+              type="button"
+              onClick={onConnectBroker}
+              className="text-[11px] font-medium text-amber-700 dark:text-[#F59E0B] hover:underline whitespace-nowrap cursor-pointer"
+            >
+              Demo Data · Connect Live
+            </button>
+          ) : (
+            <span className="text-[11px] font-medium text-amber-700 dark:text-[#F59E0B] whitespace-nowrap">
+              Demo Data
+            </span>
+          )}
         </div>
         {indices.map((item) => {
           const isUp = item.changePct >= 0;

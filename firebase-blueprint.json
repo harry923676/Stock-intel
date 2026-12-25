@@ -221,6 +221,67 @@
         "frequency",
         "updatedAt"
       ]
+    },
+    "BrokerSecretVault": {
+      "title": "BrokerSecretVault",
+      "description": "Owner-only AES-256-GCM encrypted Angel One SmartAPI credentials and 24-hour session envelope. Plaintext secrets are never stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "broker": {
+          "type": "string",
+          "enum": ["angelone"],
+          "description": "Broker identifier."
+        },
+        "credsCiphertext": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "Base64 AES-256-GCM encrypted JSON containing apiKey, clientCode, and mpin."
+        },
+        "sessionCiphertext": {
+          "type": "string",
+          "maxLength": 8192,
+          "description": "Optional base64 AES-256-GCM encrypted JSON containing active jwtToken, refreshToken, and feedToken."
+        },
+        "clientCodeMasked": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Masked client code for display."
+        },
+        "apiKeyMasked": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Masked API key for display."
+        },
+        "connectedAtMs": {
+          "type": "number",
+          "description": "Epoch ms of the most recent TOTP login."
+        },
+        "expiresAtMs": {
+          "type": "number",
+          "description": "Epoch ms when the 24-hour TOTP session expires."
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Epoch ms of last update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "broker",
+        "credsCiphertext",
+        "clientCodeMasked",
+        "apiKeyMasked",
+        "connectedAtMs",
+        "expiresAtMs",
+        "updatedAtMs"
+      ]
     }
   },
   "firestore": {
@@ -239,6 +300,10 @@
     "/users/{userId}/alertRules/{ruleId}": {
       "schema": { "$ref": "#/entities/UserAlertRule" },
       "description": "User-owned alert threshold preferences."
+    },
+    "/users/{userId}/brokerSecrets/{docId}": {
+      "schema": { "$ref": "#/entities/BrokerSecretVault" },
+      "description": "Encrypted broker credentials and 24-hour session tokens (owner single-doc access only, listing disabled)."
     }
   }
 }

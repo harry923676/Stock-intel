@@ -3,6 +3,7 @@ import {
   Activity,
   Bookmark,
   CalendarDays,
+  Layers,
   LayoutDashboard,
   MessageSquare,
   Moon,
@@ -25,6 +26,7 @@ import { CalendarView } from './components/CalendarView';
 import { DashboardView } from './components/DashboardView';
 import { MarketTicker } from './components/MarketTicker';
 import { NewsDeskView } from './components/NewsDeskView';
+import { OptionChainView } from './components/OptionChainView';
 import { PerformanceView } from './components/PerformanceView';
 import { ScreenerView } from './components/ScreenerView';
 import { SettingsView } from './components/SettingsView';
@@ -42,9 +44,18 @@ import {
   type SavedListedStockRecord,
   type SavedStockInput,
 } from './lib/cloudStore';
+import type { SmartApiStatus } from './components/SmartApiCard';
 import { db, handleFirestoreError, OperationType } from './lib/firebase';
 import { buildSavedStockDocId, sanitizeDocId } from './lib/firestoreValidation';
-import type { AlertRule, NavView, TimeZoneCode, Watchlist } from './types/market';
+import {
+  applyQuotesToEvents,
+  buildQuoteSymbolBatches,
+  buildResolvedQuoteMap,
+  type LiveSmartApiQuoteInput,
+  type ResolvedQuote,
+} from './lib/quoteResolver';
+import type { ScreenerStock } from './lib/screenerEngine';
+import type { AlertRule, MarketIndex, NavView, TimeZoneCode, Watchlist } from './types/market';
 
 const STORAGE_KEY_WATCHLISTS = 'stockintel_watchlists_v1';
 const STORAGE_KEY_ALERTS = 'stockintel_alerts_v1';
@@ -65,7 +76,15 @@ function loadJson<T>(key: string, fallback: T): T {
 }
 
 export default function App() {
-  const { user, authReady, authError, clearAuthError } = useAuth();
+  const {
+    user,
+    authReady,
+    authError,
+    profileSyncError,
+    profileSyncing,
+    retryProfileSync,
+    clearAuthError,
+  } = useAuth();
   const [theme, setTheme] = useState<'dark' | 'light'>(() =>
     loadJson<'dark' | 'light'>(STORAGE_KEY_THEME, 'dark')
   );
@@ -75,6 +94,7 @@ export default function App() {
   const [view, setView] = useState<NavView>('dashboard');
   const [selectedEventId, setSelectedEventId] = useState<string>(DEMO_NEWS_EVENTS[0].id);
   const [assistantSymbol, setAssistantSymbol] = useState<string>('');
+  const [optionChainSymbol, setOptionChainSymbol] = useState<string>('NIFTY');
   const [newsFilterInit, setNewsFilterInit] = useState<{
     sector?: string;
     direction?: string;
@@ -101,6 +121,75 @@ export default function App() {
   const [syncingLocal, setSyncingLocal] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+
+  // Angel One SmartAPI 24h TOTP session state & live indices
+  const [smartApiStatus, setSmartApiStatus] = useState<SmartApiStatus | null>(null);
+  const [smartApiLoading, setSmartApiLoading] = useState(false);
+  const [liveIndices, setLiveIndices] = useState<MarketIndex[] | null>(null);
+
+  // Unified stock CMP feed (official NSE/BSE EOD baseline + live SmartAPI override)
+  const [eodQuotes, setEodQuotes] = useState<Record<string, ScreenerStock>>({});
+  const [liveStockQuotes, setLiveStockQuotes] = useState<Record<string, LiveSmartApiQuoteInput>>({});
+  const [quoteTradeDate, setQuoteTradeDate] = useState<string | null>(null);
+  const [quotesLoading, setQuotesLoading] = useState(false);
+
+  const refreshSmartApiStatus = useCallback(async () => {
+    if (!user) {
+      setSmartApiStatus(null);
+      setLiveIndices(null);
+      return;
+    }
+    setSmartApiLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const resp = await fetch('/api/smartapi/status', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!resp.ok) return;
+      const data = (await resp.json()) as SmartApiStatus;
+      setSmartApiStatus(data);
+      if (!data.connected) setLiveIndices(null);
+    } catch {
+      // Keep prior status on transient error
+    } finally {
+      setSmartApiLoading(false);
+    }
+  }, [user]);
+
+  const fetchLiveIndices = useCallback(async () => {
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const resp = await fetch('/api/smartapi/indices', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (resp.status === 401) {
+        await refreshSmartApiStatus();
+        return;
+      }
+      if (!resp.ok) return;
+      const data = (await resp.json()) as { indices?: MarketIndex[] };
+      if (data.indices && data.indices.length > 0) {
+        setLiveIndices(data.indices);
+      }
+    } catch {
+      // Retain last indices on transient network blip
+    }
+  }, [user, refreshSmartApiStatus]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    void refreshSmartApiStatus();
+  }, [authReady, refreshSmartApiStatus]);
+
+  useEffect(() => {
+    if (!user || !smartApiStatus?.connected) return;
+    void fetchLiveIndices();
+    const timer = window.setInterval(() => {
+      void fetchLiveIndices();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [user, smartApiStatus?.connected, fetchLiveIndices]);
 
   // Sync Tailwind v4 .dark class on <html>
   useEffect(() => {
@@ -317,21 +406,169 @@ export default function App() {
     [watchlists]
   );
 
+  const allTrackedSymbolsKey = useMemo(() => {
+    const syms = new Set<string>();
+    for (const ev of DEMO_NEWS_EVENTS) syms.add(ev.symbol.toUpperCase());
+    for (const s of allWatchlistSymbols) syms.add(s.toUpperCase());
+    return Array.from(syms).sort().join(',');
+  }, [allWatchlistSymbols]);
+
+  const fetchEodQuotes = useCallback(async () => {
+    const syms = allTrackedSymbolsKey ? allTrackedSymbolsKey.split(',').filter(Boolean) : [];
+    if (syms.length === 0) return;
+    const batches = buildQuoteSymbolBatches(syms, 50);
+    setQuotesLoading(true);
+    try {
+      const merged: Record<string, ScreenerStock> = {};
+      let latestDate: string | null = null;
+      await Promise.all(
+        batches.map(async (batch) => {
+          const resp = await fetch('/api/screener/quotes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ symbols: batch }),
+          });
+          if (!resp.ok) return;
+          const payload = (await resp.json()) as {
+            quotes?: Record<string, ScreenerStock>;
+            nseDate?: string | null;
+            bseDate?: string | null;
+          };
+          if (payload.quotes) {
+            for (const [key, val] of Object.entries(payload.quotes)) {
+              merged[key.toUpperCase()] = val;
+            }
+          }
+          const d = payload.nseDate || payload.bseDate || null;
+          if (d && (!latestDate || d > latestDate)) latestDate = d;
+        })
+      );
+      if (Object.keys(merged).length > 0) {
+        setEodQuotes((prev) => ({ ...prev, ...merged }));
+      }
+      if (latestDate) setQuoteTradeDate(latestDate);
+    } catch {
+      // Keep prior exchange quotes on transient network error
+    } finally {
+      setQuotesLoading(false);
+    }
+  }, [allTrackedSymbolsKey]);
+
+  const fetchLiveStockQuotes = useCallback(async () => {
+    if (!user || !smartApiStatus?.connected) return;
+    const syms = allTrackedSymbolsKey ? allTrackedSymbolsKey.split(',').filter(Boolean) : [];
+    if (syms.length === 0) return;
+    const batches = buildQuoteSymbolBatches(syms, 50);
+    try {
+      const token = await user.getIdToken();
+      const merged: Record<string, LiveSmartApiQuoteInput> = {};
+      await Promise.all(
+        batches.map(async (batch) => {
+          const resp = await fetch('/api/smartapi/quotes', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ symbols: batch }),
+          });
+          if (!resp.ok) return;
+          const json = (await resp.json()) as {
+            quotes?: Record<string, LiveSmartApiQuoteInput>;
+          };
+          if (json.quotes) {
+            for (const [key, val] of Object.entries(json.quotes)) {
+              merged[key.toUpperCase()] = val;
+            }
+          }
+        })
+      );
+      if (Object.keys(merged).length > 0) {
+        setLiveStockQuotes((prev) => ({ ...prev, ...merged }));
+      }
+    } catch {
+      // Retain last live ticks on transient failure
+    }
+  }, [user, smartApiStatus?.connected, allTrackedSymbolsKey]);
+
+  const refreshAllQuotes = useCallback(async () => {
+    await Promise.all([
+      fetchEodQuotes(),
+      user && smartApiStatus?.connected ? fetchLiveStockQuotes() : Promise.resolve(),
+    ]);
+  }, [fetchEodQuotes, fetchLiveStockQuotes, user, smartApiStatus?.connected]);
+
+  useEffect(() => {
+    void fetchEodQuotes();
+  }, [fetchEodQuotes]);
+
+  useEffect(() => {
+    if (!user || !smartApiStatus?.connected) {
+      setLiveStockQuotes({});
+      return;
+    }
+    void fetchLiveStockQuotes();
+    const timer = window.setInterval(() => {
+      void fetchLiveStockQuotes();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [user, smartApiStatus?.connected, fetchLiveStockQuotes]);
+
+  const resolvedQuotes = useMemo<Record<string, ResolvedQuote>>(() => {
+    const syms = allTrackedSymbolsKey ? allTrackedSymbolsKey.split(',').filter(Boolean) : [];
+    return buildResolvedQuoteMap({
+      requestedSymbols: syms,
+      liveQuotes: liveStockQuotes,
+      eodQuotes,
+    });
+  }, [allTrackedSymbolsKey, liveStockQuotes, eodQuotes]);
+
+  const liveEvents = useMemo(
+    () => applyQuotesToEvents(DEMO_NEWS_EVENTS, resolvedQuotes),
+    [resolvedQuotes]
+  );
+
   const totalSavedStocksCount = useMemo(
     () => watchlists.reduce((acc, w) => acc + w.symbols.length, 0),
     [watchlists]
   );
 
   const selectedEvent = useMemo(
-    () => DEMO_NEWS_EVENTS.find((e) => e.id === selectedEventId) ?? DEMO_NEWS_EVENTS[0],
-    [selectedEventId]
+    () => liveEvents.find((e) => e.id === selectedEventId) ?? liveEvents[0],
+    [liveEvents, selectedEventId]
   );
 
   const buildStockFallbackMeta = useCallback(
     (symbol: string, provided?: SavedStockInput): SavedStockInput => {
-      if (provided) return { ...provided, symbol: provided.symbol.toUpperCase() };
       const upper = symbol.trim().toUpperCase();
-      const ev = DEMO_NEWS_EVENTS.find((e) => e.symbol.toUpperCase() === upper);
+      const q = resolvedQuotes[upper];
+      if (provided) {
+        return {
+          ...provided,
+          symbol: provided.symbol.toUpperCase(),
+          ...(q && q.source !== 'none' && q.price > 0
+            ? {
+                lastClose: q.price,
+                lastChangePct: q.changePct,
+                tradeDate: q.tradeDate || provided.tradeDate,
+              }
+            : {}),
+        };
+      }
+      const ev = liveEvents.find((e) => e.symbol.toUpperCase() === upper);
+      if (q && q.source !== 'none' && q.price > 0) {
+        return {
+          symbol: upper,
+          companyName: q.companyName || ev?.companyName || upper,
+          exchanges: (q.exchange as SavedStockInput['exchanges']) || 'NSE+BSE',
+          bseCode: q.bseCode || ev?.bseCode,
+          isin: q.isin,
+          segment: 'MAINBOARD',
+          lastClose: q.price,
+          lastChangePct: q.changePct,
+          tradeDate: q.tradeDate || '',
+        };
+      }
       if (ev) {
         return {
           symbol: ev.symbol,
@@ -339,14 +576,14 @@ export default function App() {
           exchanges: 'NSE+BSE',
           bseCode: ev.bseCode,
           segment: 'MAINBOARD',
-          lastClose: ev.currentPrice,
-          lastChangePct: ev.dayChangePct,
-          tradeDate: ev.lastUpdatedAt.slice(0, 10),
+          lastClose: 0,
+          lastChangePct: 0,
+          tradeDate: '',
         };
       }
       return { symbol: upper };
     },
-    []
+    [resolvedQuotes, liveEvents]
   );
 
   const handleSelectEvent = (id: string) => {
@@ -501,16 +738,19 @@ export default function App() {
     setSyncNotice(null);
     try {
       const metaMap: Record<string, SavedStockInput> = {};
-      for (const ev of DEMO_NEWS_EVENTS) {
-        metaMap[ev.symbol.toUpperCase()] = {
+      for (const ev of liveEvents) {
+        const upper = ev.symbol.toUpperCase();
+        const q = resolvedQuotes[upper];
+        metaMap[upper] = {
           symbol: ev.symbol,
-          companyName: ev.companyName,
-          exchanges: 'NSE+BSE',
-          bseCode: ev.bseCode,
+          companyName: q?.companyName || ev.companyName,
+          exchanges: (q?.exchange as SavedStockInput['exchanges']) || 'NSE+BSE',
+          bseCode: q?.bseCode || ev.bseCode,
+          isin: q?.isin,
           segment: 'MAINBOARD',
-          lastClose: ev.currentPrice,
-          lastChangePct: ev.dayChangePct,
-          tradeDate: ev.lastUpdatedAt.slice(0, 10),
+          lastClose: q && q.source !== 'none' ? q.price : 0,
+          lastChangePct: q && q.source !== 'none' ? q.changePct : 0,
+          tradeDate: q?.tradeDate || '',
         };
       }
       const res = await syncLocalListsToCloud({
@@ -530,11 +770,20 @@ export default function App() {
     } finally {
       setSyncingLocal(false);
     }
-  }, [user, localWatchlists, localAlertRules, existingCloudWatchlistIds, existingCloudStockIds]);
+  }, [
+    user,
+    localWatchlists,
+    localAlertRules,
+    existingCloudWatchlistIds,
+    existingCloudStockIds,
+    liveEvents,
+    resolvedQuotes,
+  ]);
 
   const navItems: Array<{ id: NavView; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
     { id: 'screener', label: 'Screener', icon: SlidersHorizontal },
+    { id: 'options', label: 'Option Chain', icon: Layers },
     { id: 'news', label: 'News Desk', icon: Newspaper },
     { id: 'analysis', label: 'Analysis', icon: TrendingUp },
     { id: 'assistant', label: 'Assistant', icon: MessageSquare },
@@ -649,11 +898,19 @@ export default function App() {
         </header>
 
         {/* Scrollable Market Indices Strip */}
-        <MarketTicker indices={DEMO_INDICES} />
+        <MarketTicker
+          indices={liveIndices ?? DEMO_INDICES}
+          isLive={Boolean(liveIndices && liveIndices.length > 0)}
+          onConnectBroker={() => {
+            setView('settings');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
 
         {/* Secondary Compact Links for Mobile/Tablet (Calendar & Accuracy) */}
         <div className="lg:hidden flex items-center gap-2 px-4 pt-3 overflow-x-auto no-scrollbar">
           {[
+            { id: 'options' as NavView, label: 'Option Chain' },
             { id: 'analysis' as NavView, label: 'Stock Dossier' },
             { id: 'calendar' as NavView, label: 'Calendar' },
             { id: 'performance' as NavView, label: 'Accuracy' },
@@ -676,22 +933,34 @@ export default function App() {
 
         {/* Workspace Viewport */}
         <main className="flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-24 lg:pb-8">
-          {(authError || syncError) && (
+          {(authError || profileSyncError || syncError) && (
             <div
               role="alert"
-              className="mb-4 px-4 py-2.5 rounded-xl border border-red-500/40 bg-red-50 dark:bg-[#EF4444]/10 text-xs text-red-700 dark:text-[#EF4444] flex items-start justify-between gap-3"
+              className="mb-4 px-4 py-2.5 rounded-xl border border-red-500/40 bg-red-50 dark:bg-[#EF4444]/10 text-xs text-red-700 dark:text-[#EF4444] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
             >
-              <span>{authError || syncError}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  clearAuthError();
-                  setSyncError(null);
-                }}
-                className="font-semibold underline shrink-0 cursor-pointer"
-              >
-                Dismiss
-              </button>
+              <span className="leading-relaxed">{authError || profileSyncError || syncError}</span>
+              <div className="flex items-center gap-3 shrink-0">
+                {!authError && profileSyncError && user && (
+                  <button
+                    type="button"
+                    disabled={profileSyncing}
+                    onClick={() => void retryProfileSync()}
+                    className="min-h-[36px] px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold disabled:opacity-60 cursor-pointer"
+                  >
+                    {profileSyncing ? 'Retrying...' : 'Retry Sync'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearAuthError();
+                    setSyncError(null);
+                  }}
+                  className="min-h-[36px] font-semibold underline shrink-0 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
             </div>
           )}
 
@@ -713,12 +982,23 @@ export default function App() {
 
           {view === 'dashboard' && (
             <DashboardView
-              events={DEMO_NEWS_EVENTS}
+              events={liveEvents}
               ledger={DEMO_PERFORMANCE_LEDGER}
               watchlistSymbols={allWatchlistSymbols}
+              resolvedQuotes={resolvedQuotes}
+              savedStocksMeta={savedStocksMeta}
+              quotesLoading={quotesLoading}
+              quoteTradeDate={quoteTradeDate}
+              smartApiConnected={Boolean(smartApiStatus?.connected)}
+              onRefreshQuotes={() => void refreshAllQuotes()}
               timeZone={timeZone}
               onSelectEvent={handleSelectEvent}
               onOpenNewsFilter={handleOpenNewsFilter}
+              onAskAboutStock={(sym) => {
+                setAssistantSymbol(sym);
+                setView('assistant');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
               onNavigate={(v) => {
                 setView(v);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -729,26 +1009,49 @@ export default function App() {
           {view === 'screener' && (
             <ScreenerView
               watchlistSymbols={allWatchlistSymbols}
-              featuredEvents={DEMO_NEWS_EVENTS}
+              featuredEvents={liveEvents}
               onToggleWatchlist={handleTogglePrimaryWatchlist}
               onAskAboutStock={(sym) => {
                 setAssistantSymbol(sym);
                 setView('assistant');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
+              onOpenOptionChain={(sym) => {
+                setOptionChainSymbol(sym);
+                setView('options');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
               onSelectFeaturedEvent={handleSelectEvent}
+            />
+          )}
+
+          {view === 'options' && (
+            <OptionChainView
+              initialSymbol={optionChainSymbol}
+              smartApiConnected={Boolean(smartApiStatus?.connected)}
+              onOpenSettings={() => {
+                setView('settings');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onAskAboutStock={(sym) => {
+                setAssistantSymbol(sym);
+                setView('assistant');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             />
           )}
 
           {view === 'news' && (
             <NewsDeskView
               key={newsFilterInit.key}
-              events={DEMO_NEWS_EVENTS}
+              events={liveEvents}
               watchlistSymbols={allWatchlistSymbols}
               timeZone={timeZone}
               initialSector={newsFilterInit.sector}
               initialDirection={newsFilterInit.direction}
               initialWithheldOnly={newsFilterInit.withheldOnly}
+              quotesLoading={quotesLoading}
+              onRefreshQuotes={() => void refreshAllQuotes()}
               onSelectEvent={handleSelectEvent}
             />
           )}
@@ -756,9 +1059,11 @@ export default function App() {
           {view === 'analysis' && (
             <StockAnalysisView
               event={selectedEvent}
-              allEvents={DEMO_NEWS_EVENTS}
+              allEvents={liveEvents}
               inWatchlist={allWatchlistSymbols.includes(selectedEvent.symbol)}
               timeZone={timeZone}
+              quotesLoading={quotesLoading}
+              onRefreshQuotes={() => void refreshAllQuotes()}
               onToggleWatchlist={handleTogglePrimaryWatchlist}
               onBack={() => setView('news')}
               onSwitchEvent={setSelectedEventId}
@@ -771,7 +1076,7 @@ export default function App() {
 
           {view === 'assistant' && (
             <AssistantView
-              events={DEMO_NEWS_EVENTS}
+              events={liveEvents}
               initialSymbol={assistantSymbol}
               timeZone={timeZone}
             />
@@ -783,9 +1088,14 @@ export default function App() {
             <WatchlistView
               watchlists={watchlists}
               alertRules={alertRules}
-              events={DEMO_NEWS_EVENTS}
+              events={liveEvents}
               savedStocksMeta={savedStocksMeta}
+              resolvedQuotes={resolvedQuotes}
+              quotesLoading={quotesLoading}
+              quoteTradeDate={quoteTradeDate}
+              onRefreshQuotes={() => void refreshAllQuotes()}
               cloudLoading={Boolean(user) && (!cloudLoadedFlags.watchlists || !cloudLoadedFlags.stocks)}
+              smartApiConnected={Boolean(smartApiStatus?.connected)}
               hasLocalListsToSync={hasLocalListsToSync}
               syncingLocal={syncingLocal}
               onSyncLocalToCloud={handleSyncLocalToCloud}
@@ -816,6 +1126,13 @@ export default function App() {
               timeZone={timeZone}
               watchlistCount={watchlists.length}
               savedStockCount={totalSavedStocksCount}
+              smartApiStatus={smartApiStatus}
+              smartApiLoading={smartApiLoading}
+              onRefreshSmartApiStatus={refreshSmartApiStatus}
+              onSmartApiConnected={async () => {
+                await refreshSmartApiStatus();
+                await fetchLiveIndices();
+              }}
               onChangeTheme={setTheme}
               onChangeTimeZone={setTimeZone}
             />

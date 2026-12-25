@@ -153,9 +153,15 @@ export async function saveStockCloud(
   const path = `users/${uid}/savedStocks/${stockId}`;
   const ref = doc(db, 'users', uid, 'savedStocks', stockId);
 
+  let snap;
   try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
+    snap = await getDoc(ref);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+
+  if (!snap.exists()) {
+    try {
       await setDoc(ref, {
         ownerId: uid,
         watchlistId: safeWlId,
@@ -163,24 +169,28 @@ export async function saveStockCloud(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    } else {
-      const updatePayload: Record<string, unknown> = {
-        companyName: sanitized.companyName,
-        exchanges: sanitized.exchanges,
-        segment: sanitized.segment,
-        lastClose: sanitized.lastClose,
-        lastChangePct: sanitized.lastChangePct,
-        tradeDate: sanitized.tradeDate,
-        updatedAt: serverTimestamp(),
-      };
-      if (sanitized.bseCode !== undefined) updatePayload.bseCode = sanitized.bseCode;
-      if (sanitized.isin !== undefined) updatePayload.isin = sanitized.isin;
-      await updateDoc(ref, updatePayload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
     }
-    return stockId;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
+  } else {
+    const updatePayload: Record<string, unknown> = {
+      companyName: sanitized.companyName,
+      exchanges: sanitized.exchanges,
+      segment: sanitized.segment,
+      lastClose: sanitized.lastClose,
+      lastChangePct: sanitized.lastChangePct,
+      tradeDate: sanitized.tradeDate,
+      updatedAt: serverTimestamp(),
+    };
+    if (sanitized.bseCode !== undefined) updatePayload.bseCode = sanitized.bseCode;
+    if (sanitized.isin !== undefined) updatePayload.isin = sanitized.isin;
+    try {
+      await updateDoc(ref, updatePayload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
   }
+  return stockId;
 }
 
 export async function removeStockCloud(
@@ -214,24 +224,35 @@ export async function upsertAlertRuleCloud(uid: string, rule: AlertRule): Promis
   const channel = VALID_CHANNELS.has(rule.channel) ? rule.channel : 'Web';
   const frequency = VALID_FREQUENCIES.has(rule.frequency) ? rule.frequency : 'Instant';
 
+  let snap;
   try {
-    const snap = await getDoc(ref);
-    const payload = {
-      label,
-      enabled: Boolean(rule.enabled),
-      minImpactPct,
-      minConfidence,
-      channel,
-      frequency,
-      updatedAt: serverTimestamp(),
-    };
-    if (!snap.exists()) {
-      await setDoc(ref, { ownerId: uid, ...payload });
-    } else {
-      await updateDoc(ref, payload);
-    }
+    snap = await getDoc(ref);
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+
+  const payload = {
+    label,
+    enabled: Boolean(rule.enabled),
+    minImpactPct,
+    minConfidence,
+    channel,
+    frequency,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (!snap.exists()) {
+    try {
+      await setDoc(ref, { ownerId: uid, ...payload });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  } else {
+    try {
+      await updateDoc(ref, payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
   }
 }
 

@@ -12,6 +12,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import type { SavedListedStockRecord, SavedStockInput } from '../lib/cloudStore';
+import {
+  formatQuoteBadge,
+  resolveQuerySymbol,
+  type ResolvedQuote,
+} from '../lib/quoteResolver';
 import { formatINR } from '../lib/quantEngine';
 import type { ScreenerStock } from '../lib/screenerEngine';
 import type { AlertRule, NewsIntelligenceEvent, Watchlist } from '../types/market';
@@ -22,7 +27,12 @@ interface WatchlistViewProps {
   alertRules: AlertRule[];
   events: NewsIntelligenceEvent[];
   savedStocksMeta?: Record<string, SavedListedStockRecord>;
+  resolvedQuotes?: Record<string, ResolvedQuote>;
+  quotesLoading?: boolean;
+  quoteTradeDate?: string | null;
+  onRefreshQuotes?: () => void;
   cloudLoading?: boolean;
+  smartApiConnected?: boolean;
   hasLocalListsToSync?: boolean;
   syncingLocal?: boolean;
   onSyncLocalToCloud?: () => Promise<void>;
@@ -40,7 +50,12 @@ export function WatchlistView({
   alertRules,
   events,
   savedStocksMeta = {},
+  resolvedQuotes,
+  quotesLoading = false,
+  quoteTradeDate = null,
+  onRefreshQuotes,
   cloudLoading = false,
+  smartApiConnected = false,
   hasLocalListsToSync = false,
   syncingLocal = false,
   onSyncLocalToCloud,
@@ -58,6 +73,9 @@ export function WatchlistView({
   const [addSymbol, setAddSymbol] = useState('');
   const [addingSymbol, setAddingSymbol] = useState(false);
   const [quotes, setQuotes] = useState<Record<string, ScreenerStock>>({});
+  const [liveQuotes, setLiveQuotes] = useState<
+    Record<string, { ltp: number; changePct: number; feedTime: string; exchange: string }>
+  >({});
   const [quoteDate, setQuoteDate] = useState<string | null>(null);
 
   useEffect(() => {
@@ -78,6 +96,7 @@ export function WatchlistView({
   );
 
   useEffect(() => {
+    if (resolvedQuotes) return;
     const syms = allSymbolsKey ? allSymbolsKey.split(',').filter(Boolean) : [];
     if (syms.length === 0) return;
     let active = true;
@@ -93,12 +112,56 @@ export function WatchlistView({
         setQuoteDate(data.nseDate || data.bseDate || null);
       })
       .catch(() => {
-        // Silent fallback to saved metadata or demo data if offline
+        // Silent fallback to saved metadata if offline
       });
     return () => {
       active = false;
     };
-  }, [allSymbolsKey]);
+  }, [allSymbolsKey, resolvedQuotes]);
+
+  // Fetch live Angel One quotes every 30s only when parent does not supply resolvedQuotes.
+  useEffect(() => {
+    if (resolvedQuotes) return;
+    if (!smartApiConnected || !user) {
+      setLiveQuotes({});
+      return;
+    }
+    const syms = allSymbolsKey ? allSymbolsKey.split(',').filter(Boolean).slice(0, 50) : [];
+    if (syms.length === 0) return;
+
+    let active = true;
+    const pullLive = async () => {
+      try {
+        const token = await user.getIdToken();
+        const resp = await fetch('/api/smartapi/quotes', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ symbols: syms }),
+        });
+        if (!resp.ok || !active) return;
+        const json = (await resp.json()) as {
+          quotes?: Record<string, { ltp: number; changePct: number; feedTime: string; exchange: string }>;
+        };
+        if (active && json.quotes) {
+          setLiveQuotes(json.quotes);
+        }
+      } catch {
+        // Keep last quotes on transient failure
+      }
+    };
+
+    void pullLive();
+    const timer = window.setInterval(() => {
+      void pullLive();
+    }, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [smartApiConnected, user, allSymbolsKey, resolvedQuotes]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,16 +180,17 @@ export function WatchlistView({
     }
 
     setAddingSymbol(true);
+    const lookupSym = resolveQuerySymbol(clean);
     let metadata: SavedStockInput = { symbol: clean };
     try {
       const resp = await fetch('/api/screener/quotes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbols: [clean] }),
+        body: JSON.stringify({ symbols: lookupSym !== clean ? [clean, lookupSym] : [clean] }),
       });
       if (resp.ok) {
         const payload = await resp.json();
-        const found: ScreenerStock | undefined = payload?.quotes?.[clean];
+        const found: ScreenerStock | undefined = payload?.quotes?.[clean] ?? payload?.quotes?.[lookupSym];
         if (found) {
           metadata = {
             symbol: found.symbol,
@@ -301,10 +365,34 @@ export function WatchlistView({
           {currentList && (
             <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-slate-200 dark:border-[#253249]">
-                <h2 className="font-display text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
-                  {currentList.name}
-                </h2>
+                <div className="min-w-0">
+                  <h2 className="font-display text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+                    {currentList.name}
+                  </h2>
+                  <p className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8]">
+                    {smartApiConnected
+                      ? 'Live · Angel One LTP (30s refresh)'
+                      : quoteTradeDate || quoteDate
+                      ? `Official NSE/BSE EOD · ${quoteTradeDate || quoteDate}`
+                      : 'Official NSE/BSE quotes'}
+                  </p>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {onRefreshQuotes && (
+                    <button
+                      type="button"
+                      onClick={onRefreshQuotes}
+                      disabled={quotesLoading}
+                      aria-label="Refresh watchlist CMP"
+                      className="min-h-[36px] px-2.5 inline-flex items-center gap-1 text-xs font-medium rounded-md border border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 hover:border-[#3B82F6] disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${quotesLoading ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span className="hidden sm:inline">Refresh</span>
+                    </button>
+                  )}
                   <input
                     type="text"
                     list="watchlist-symbol-suggestions"
@@ -370,27 +458,54 @@ export function WatchlistView({
                 <div className="divide-y divide-slate-200 dark:divide-[#253249]">
                   {currentList.symbols.map((sym) => {
                     const upper = sym.toUpperCase();
-                    const ev = events.find((e) => e.symbol === sym);
-                    const live = quotes[upper];
+                    const ev = events.find((e) => e.symbol.toUpperCase() === upper);
+                    const shared = resolvedQuotes?.[upper];
+                    const liveTick = liveQuotes[upper];
+                    const eod = quotes[upper];
                     const meta = savedStocksMeta[`${currentList.id}::${upper}`] ?? savedStocksMeta[upper];
-                    const price = live
-                      ? live.close
-                      : meta && meta.lastClose > 0
-                      ? meta.lastClose
-                      : ev?.currentPrice;
-                    const changePct = live
-                      ? live.changePct
-                      : meta && meta.lastClose > 0
-                      ? meta.lastChangePct
-                      : ev?.dayChangePct;
-                    const exchangeTag = live?.exchanges ?? meta?.exchanges;
-                    const subtitle = live
-                      ? `${live.name} · EOD ${live.tradeDate}`
-                      : meta?.companyName && meta.companyName !== upper
-                      ? `${meta.companyName}${meta.tradeDate ? ` · Saved ${meta.tradeDate}` : ''}`
-                      : ev
-                      ? `${ev.companyName} · ${ev.verificationStatus}`
-                      : 'Tracking symbol';
+
+                    const price =
+                      shared && shared.source !== 'none' && shared.price > 0
+                        ? shared.price
+                        : liveTick
+                        ? liveTick.ltp
+                        : eod
+                        ? eod.close
+                        : meta && meta.lastClose > 0
+                        ? meta.lastClose
+                        : undefined;
+                    const changePct =
+                      shared && shared.source !== 'none' && shared.price > 0
+                        ? shared.changePct
+                        : liveTick
+                        ? liveTick.changePct
+                        : eod
+                        ? eod.changePct
+                        : meta && meta.lastClose > 0
+                        ? meta.lastChangePct
+                        : undefined;
+                    const exchangeTag =
+                      shared?.exchange ?? liveTick?.exchange ?? eod?.exchanges ?? meta?.exchanges;
+                    const displayName =
+                      shared?.companyName ?? eod?.name ?? meta?.companyName ?? ev?.companyName ?? upper;
+                    const sourceTag = shared
+                      ? formatQuoteBadge({
+                          source: shared.source,
+                          exchange: shared.exchange,
+                          tradeDate: shared.tradeDate,
+                          resolvedSymbol: shared.resolvedSymbol,
+                          displaySymbol: upper,
+                        })
+                      : liveTick
+                      ? 'Live · Angel One'
+                      : eod
+                      ? `EOD ${eod.tradeDate}`
+                      : meta?.tradeDate
+                      ? `Saved ${meta.tradeDate}`
+                      : quotesLoading
+                      ? 'Loading CMP...'
+                      : 'Quote pending';
+                    const subtitle = `${displayName} · ${sourceTag}`;
 
                     return (
                       <div key={sym} className="p-4 flex items-center justify-between gap-3">

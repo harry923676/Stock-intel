@@ -5,6 +5,7 @@ import {
   ExternalLink,
   Loader2,
   Printer,
+  RefreshCw,
   Search,
   ShieldCheck,
   X,
@@ -17,6 +18,7 @@ import {
   formatINR,
   formatSignedPct,
 } from '../lib/quantEngine';
+import { formatQuoteBadge } from '../lib/quoteResolver';
 import type { NewsIntelligenceEvent, TimeZoneCode } from '../types/market';
 import { DirectionLabel, SafeMarkdown, VerificationLabel } from './ui/Helpers';
 
@@ -27,6 +29,8 @@ interface NewsDeskViewProps {
   initialSector?: string;
   initialDirection?: string;
   initialWithheldOnly?: boolean;
+  quotesLoading?: boolean;
+  onRefreshQuotes?: () => void;
   onSelectEvent: (eventId: string) => void;
 }
 
@@ -39,6 +43,8 @@ export function NewsDeskView({
   initialSector = 'All',
   initialDirection = 'All',
   initialWithheldOnly = false,
+  quotesLoading = false,
+  onRefreshQuotes,
   onSelectEvent,
 }: NewsDeskViewProps) {
   const [query, setQuery] = useState('');
@@ -162,6 +168,20 @@ export function NewsDeskView({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0 no-print">
+          {onRefreshQuotes && (
+            <button
+              type="button"
+              onClick={onRefreshQuotes}
+              disabled={quotesLoading}
+              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:border-[#3B82F6] disabled:opacity-60 whitespace-nowrap cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${quotesLoading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Refresh CMP</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setVerifierOpen(true)}
@@ -305,11 +325,23 @@ export function NewsDeskView({
                   className="w-full text-left rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 space-y-2.5 active:scale-[0.99] transition-transform cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-baseline gap-2 min-w-0">
                       <span className="font-mono text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">{ev.symbol}</span>
-                      <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-[#94A3B8]">
-                        {formatINR(ev.currentPrice)}
+                      <span className="font-mono text-xs tabular-nums font-medium text-slate-800 dark:text-slate-200">
+                        {ev.quoteSource && ev.quoteSource !== 'none' ? formatINR(ev.currentPrice) : '—'}
                       </span>
+                      {ev.quoteSource && ev.quoteSource !== 'none' && (
+                        <span
+                          className={`font-mono text-[11px] tabular-nums ${
+                            ev.dayChangePct >= 0
+                              ? 'text-emerald-600 dark:text-[#22C55E]'
+                              : 'text-red-600 dark:text-[#EF4444]'
+                          }`}
+                        >
+                          {ev.dayChangePct >= 0 ? '+' : ''}
+                          {ev.dayChangePct.toFixed(2)}%
+                        </span>
+                      )}
                     </div>
                     <VerificationLabel status={ev.verificationStatus} />
                   </div>
@@ -396,10 +428,29 @@ export function NewsDeskView({
                           <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate max-w-[140px]">{ev.companyName}</div>
                         </td>
                         <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                          <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">{formatINR(ev.currentPrice)}</div>
-                          <div className={ev.dayChangePct >= 0 ? 'text-emerald-600 dark:text-[#22C55E]' : 'text-red-600 dark:text-[#EF4444]'}>
-                            {ev.dayChangePct >= 0 ? '+' : ''}{ev.dayChangePct.toFixed(2)}%
+                          <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                            {ev.quoteSource && ev.quoteSource !== 'none' ? formatINR(ev.currentPrice) : '—'}
                           </div>
+                          {ev.quoteSource && ev.quoteSource !== 'none' ? (
+                            <>
+                              <div className={ev.dayChangePct >= 0 ? 'text-emerald-600 dark:text-[#22C55E]' : 'text-red-600 dark:text-[#EF4444]'}>
+                                {ev.dayChangePct >= 0 ? '+' : ''}{ev.dayChangePct.toFixed(2)}%
+                              </div>
+                              <div className="text-[10px] font-sans text-slate-400 dark:text-[#64748B]">
+                                {formatQuoteBadge({
+                                  source: ev.quoteSource,
+                                  exchange: ev.quoteExchange,
+                                  tradeDate: ev.quoteDate,
+                                  resolvedSymbol: ev.resolvedSymbol,
+                                  displaySymbol: ev.symbol,
+                                })}
+                              </div>
+                            </>
+                          ) : (
+                            <div className="text-[10px] font-sans text-slate-400 dark:text-[#64748B]">
+                              Pending
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-3 max-w-[300px]">
                           <div className="font-medium text-slate-900 dark:text-[#F8FAFC] line-clamp-2">{ev.headline}</div>

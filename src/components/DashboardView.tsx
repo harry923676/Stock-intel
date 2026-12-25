@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   CalendarDays,
   ChevronRight,
+  RefreshCw,
   ShieldAlert,
   TrendingDown,
   TrendingUp,
@@ -31,6 +32,12 @@ import {
   formatINR,
   formatSignedPct,
 } from '../lib/quantEngine';
+import type { SavedListedStockRecord } from '../lib/cloudStore';
+import {
+  formatQuoteBadge,
+  formatShortTradeDate,
+  type ResolvedQuote,
+} from '../lib/quoteResolver';
 import type {
   NewsIntelligenceEvent,
   StockPredictionRecord,
@@ -43,9 +50,16 @@ interface DashboardViewProps {
   events: NewsIntelligenceEvent[];
   ledger: StockPredictionRecord[];
   watchlistSymbols: string[];
+  resolvedQuotes?: Record<string, ResolvedQuote>;
+  savedStocksMeta?: Record<string, SavedListedStockRecord>;
+  quotesLoading?: boolean;
+  quoteTradeDate?: string | null;
+  smartApiConnected?: boolean;
+  onRefreshQuotes?: () => void;
   timeZone: TimeZoneCode;
   onSelectEvent: (eventId: string) => void;
   onOpenNewsFilter: (filter: { sector?: string; direction?: string; withheldOnly?: boolean }) => void;
+  onAskAboutStock?: (symbol: string) => void;
   onNavigate: (view: 'screener' | 'news' | 'calendar' | 'performance' | 'assistant' | 'watchlist') => void;
 }
 
@@ -53,9 +67,16 @@ export function DashboardView({
   events,
   ledger,
   watchlistSymbols,
+  resolvedQuotes = {},
+  savedStocksMeta = {},
+  quotesLoading = false,
+  quoteTradeDate = null,
+  smartApiConnected = false,
+  onRefreshQuotes,
   timeZone,
   onSelectEvent,
   onOpenNewsFilter,
+  onAskAboutStock,
   onNavigate,
 }: DashboardViewProps) {
   const perf = calculatePerformanceMetrics(ledger);
@@ -68,7 +89,12 @@ export function DashboardView({
     .sort((a, b) => a.impactScore - b.impactScore)
     .slice(0, 3);
   const withheld = events.filter((e) => e.expectedPctLow === null);
-  const watchlistEvents = events.filter((e) => watchlistSymbols.includes(e.symbol));
+  const eventBySymbol = new Map(events.map((e) => [e.symbol.toUpperCase(), e]));
+  const quoteSummaryLabel = smartApiConnected
+    ? 'Live · Angel One LTP'
+    : quoteTradeDate
+    ? `NSE/BSE EOD · ${formatShortTradeDate(quoteTradeDate)}`
+    : 'Loading exchange CMP...';
 
   const totalBreadth =
     DEMO_MARKET_BREADTH.advancing +
@@ -86,9 +112,15 @@ export function DashboardView({
             Indian Market Intelligence
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-[#94A3B8]">
-            Verified catalyst tracking, probabilistic impact ranges, and source provenance ·{' '}
-            <span className="font-mono text-xs tabular-nums">
-              {formatDateDDMMMYYYY(DEMO_MARKET_BREADTH.asOf, timeZone)}
+            Verified catalyst tracking &amp; exchange CMP ·{' '}
+            <span
+              className={`font-mono text-xs tabular-nums ${
+                smartApiConnected
+                  ? 'text-emerald-600 dark:text-[#22C55E] font-medium'
+                  : 'text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              {quoteSummaryLabel}
             </span>
           </p>
         </div>
@@ -100,6 +132,21 @@ export function DashboardView({
           >
             Screen All NSE/BSE
           </button>
+          {onRefreshQuotes && (
+            <button
+              type="button"
+              onClick={onRefreshQuotes}
+              disabled={quotesLoading}
+              aria-label="Refresh stock prices"
+              className="min-h-[44px] sm:min-h-[38px] px-3 py-2 inline-flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:border-[#3B82F6] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${quotesLoading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Refresh CMP</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onNavigate('assistant')}
@@ -239,6 +286,24 @@ export function DashboardView({
                       <span className="font-mono font-semibold text-slate-900 dark:text-[#F8FAFC]">
                         {ev.symbol}
                       </span>
+                      {ev.quoteSource && ev.quoteSource !== 'none' && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
+                            {formatINR(ev.currentPrice)}
+                          </span>
+                          <span
+                            className={`font-mono tabular-nums ${
+                              ev.dayChangePct >= 0
+                                ? 'text-emerald-600 dark:text-[#22C55E]'
+                                : 'text-red-600 dark:text-[#EF4444]'
+                            }`}
+                          >
+                            {ev.dayChangePct >= 0 ? '+' : ''}
+                            {ev.dayChangePct.toFixed(2)}%
+                          </span>
+                        </>
+                      )}
                       <span aria-hidden="true">·</span>
                       <span>{ev.sector}</span>
                       <span aria-hidden="true">·</span>
@@ -420,13 +485,30 @@ export function DashboardView({
                 className="w-full py-3 first:pt-0 last:pb-0 flex flex-col gap-2 text-left hover:opacity-85 transition-opacity cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-baseline gap-2">
+                  <div className="flex items-baseline gap-2 min-w-0">
                     <span className="font-mono text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">{ev.symbol}</span>
-                    <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-[#94A3B8]">
-                      {formatINR(ev.currentPrice)}
+                    <span className="font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300">
+                      {ev.quoteSource && ev.quoteSource !== 'none' ? formatINR(ev.currentPrice) : '—'}
                     </span>
+                    {ev.quoteSource && ev.quoteSource !== 'none' && (
+                      <span
+                        className={`text-[10px] font-mono hidden sm:inline ${
+                          ev.quoteSource === 'live'
+                            ? 'text-emerald-600 dark:text-[#22C55E]'
+                            : 'text-slate-400 dark:text-[#64748B]'
+                        }`}
+                      >
+                        {formatQuoteBadge({
+                          source: ev.quoteSource,
+                          exchange: ev.quoteExchange,
+                          tradeDate: ev.quoteDate,
+                          resolvedSymbol: ev.resolvedSymbol,
+                          displaySymbol: ev.symbol,
+                        })}
+                      </span>
+                    )}
                   </div>
-                  <span className="inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums text-emerald-600 dark:text-[#22C55E]">
+                  <span className="inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums text-emerald-600 dark:text-[#22C55E] shrink-0">
                     <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                     {formatSignedPct(ev.expectedPctLow, 1)} to {formatSignedPct(ev.expectedPctHigh, 1)}
                   </span>
@@ -453,13 +535,30 @@ export function DashboardView({
                 className="w-full py-3 first:pt-0 last:pb-0 flex flex-col gap-2 text-left hover:opacity-85 transition-opacity cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-baseline gap-2">
+                  <div className="flex items-baseline gap-2 min-w-0">
                     <span className="font-mono text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">{ev.symbol}</span>
-                    <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-[#94A3B8]">
-                      {formatINR(ev.currentPrice)}
+                    <span className="font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300">
+                      {ev.quoteSource && ev.quoteSource !== 'none' ? formatINR(ev.currentPrice) : '—'}
                     </span>
+                    {ev.quoteSource && ev.quoteSource !== 'none' && (
+                      <span
+                        className={`text-[10px] font-mono hidden sm:inline truncate ${
+                          ev.quoteSource === 'live'
+                            ? 'text-emerald-600 dark:text-[#22C55E]'
+                            : 'text-slate-400 dark:text-[#64748B]'
+                        }`}
+                      >
+                        {formatQuoteBadge({
+                          source: ev.quoteSource,
+                          exchange: ev.quoteExchange,
+                          tradeDate: ev.quoteDate,
+                          resolvedSymbol: ev.resolvedSymbol,
+                          displaySymbol: ev.symbol,
+                        })}
+                      </span>
+                    )}
                   </div>
-                  <span className="inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums text-red-600 dark:text-[#EF4444]">
+                  <span className="inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums text-red-600 dark:text-[#EF4444] shrink-0">
                     <ArrowDownRight className="w-3.5 h-3.5" aria-hidden="true" />
                     {formatSignedPct(ev.expectedPctLow, 1)} to {formatSignedPct(ev.expectedPctHigh, 1)}
                   </span>
@@ -519,32 +618,70 @@ export function DashboardView({
               Manage
             </button>
           </div>
-          {watchlistEvents.length === 0 ? (
+          {watchlistSymbols.length === 0 ? (
             <div className="py-6 text-center text-sm text-slate-500 dark:text-[#94A3B8]">
               <AlertTriangle className="w-5 h-5 mx-auto mb-2 opacity-60" aria-hidden="true" />
-              <p>No active events match your watchlist yet.</p>
+              <p>No stocks in your watchlist yet.</p>
             </div>
           ) : (
             <div className="divide-y divide-slate-200 dark:divide-[#253249]">
-              {watchlistEvents.slice(0, 4).map((ev) => (
-                <button
-                  key={ev.id}
-                  type="button"
-                  onClick={() => onSelectEvent(ev.id)}
-                  className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:opacity-80 cursor-pointer"
-                >
-                  <div className="min-w-0 flex items-baseline gap-2">
-                    <span className="font-mono text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] shrink-0">{ev.symbol}</span>
-                    <span className="text-xs text-slate-500 dark:text-[#94A3B8] truncate">{ev.companyName}</span>
-                  </div>
-                  <div className="flex items-center gap-3 shrink-0 font-mono text-xs tabular-nums">
-                    <span className="text-slate-900 dark:text-[#F8FAFC]">{formatINR(ev.currentPrice)}</span>
-                    <span className={ev.dayChangePct >= 0 ? 'text-emerald-600 dark:text-[#22C55E]' : 'text-red-600 dark:text-[#EF4444]'}>
-                      {ev.dayChangePct >= 0 ? '+' : ''}{ev.dayChangePct.toFixed(2)}%
-                    </span>
-                  </div>
-                </button>
-              ))}
+              {watchlistSymbols.slice(0, 6).map((rawSym) => {
+                const upper = rawSym.toUpperCase();
+                const ev = eventBySymbol.get(upper);
+                const q = resolvedQuotes[upper];
+                const meta = savedStocksMeta[upper];
+                const price =
+                  q && q.source !== 'none' && q.price > 0
+                    ? q.price
+                    : meta && meta.lastClose > 0
+                    ? meta.lastClose
+                    : undefined;
+                const changePct =
+                  q && q.source !== 'none' && q.price > 0
+                    ? q.changePct
+                    : meta && meta.lastClose > 0
+                    ? meta.lastChangePct
+                    : undefined;
+                const companyName = q?.companyName || meta?.companyName || ev?.companyName || upper;
+                return (
+                  <button
+                    key={upper}
+                    type="button"
+                    onClick={() => {
+                      if (ev) onSelectEvent(ev.id);
+                      else if (onAskAboutStock) onAskAboutStock(upper);
+                      else onNavigate('watchlist');
+                    }}
+                    className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:opacity-80 cursor-pointer"
+                  >
+                    <div className="min-w-0 flex items-baseline gap-2">
+                      <span className="font-mono text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] shrink-0">
+                        {upper}
+                      </span>
+                      <span className="text-xs text-slate-500 dark:text-[#94A3B8] truncate">
+                        {companyName}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0 font-mono text-xs tabular-nums">
+                      <span className="text-slate-900 dark:text-[#F8FAFC]">
+                        {price !== undefined ? formatINR(price) : '—'}
+                      </span>
+                      {changePct !== undefined && (
+                        <span
+                          className={
+                            changePct >= 0
+                              ? 'text-emerald-600 dark:text-[#22C55E]'
+                              : 'text-red-600 dark:text-[#EF4444]'
+                          }
+                        >
+                          {changePct >= 0 ? '+' : ''}
+                          {changePct.toFixed(2)}%
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

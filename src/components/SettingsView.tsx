@@ -4,12 +4,17 @@ import { SOURCE_COVERAGE_STATUS } from '../data/demoData';
 import { sanitizePhotoUrl } from '../lib/firestoreValidation';
 import type { TimeZoneCode } from '../types/market';
 import { GoogleLogo } from './AuthButton';
+import { SmartApiCard, type SmartApiStatus } from './SmartApiCard';
 
 interface SettingsViewProps {
   theme: 'dark' | 'light';
   timeZone: TimeZoneCode;
   watchlistCount?: number;
   savedStockCount?: number;
+  smartApiStatus?: SmartApiStatus | null;
+  smartApiLoading?: boolean;
+  onRefreshSmartApiStatus?: () => Promise<void>;
+  onSmartApiConnected?: () => Promise<void>;
   onChangeTheme: (theme: 'dark' | 'light') => void;
   onChangeTimeZone: (tz: TimeZoneCode) => void;
 }
@@ -19,10 +24,24 @@ export function SettingsView({
   timeZone,
   watchlistCount = 0,
   savedStockCount = 0,
+  smartApiStatus = null,
+  smartApiLoading = false,
+  onRefreshSmartApiStatus = async () => {},
+  onSmartApiConnected = async () => {},
   onChangeTheme,
   onChangeTimeZone,
 }: SettingsViewProps) {
-  const { user, signingIn, authError, signInWithGoogle, signOutUser, clearAuthError } = useAuth();
+  const {
+    user,
+    signingIn,
+    profileSyncing,
+    authError,
+    profileSyncError,
+    signInWithGoogle,
+    signOutUser,
+    retryProfileSync,
+    clearAuthError,
+  } = useAuth();
   const safePhoto = sanitizePhotoUrl(user?.photoURL);
 
   return (
@@ -98,19 +117,39 @@ export function SettingsView({
           )}
         </div>
 
-        {authError && (
-          <div className="flex items-start justify-between gap-3 p-3 rounded-lg border border-red-500/40 bg-red-50 dark:bg-[#EF4444]/10 text-xs text-red-700 dark:text-[#EF4444]">
-            <span>{authError}</span>
-            <button
-              type="button"
-              onClick={clearAuthError}
-              className="font-semibold underline shrink-0 cursor-pointer"
-            >
-              Dismiss
-            </button>
+        {(authError || profileSyncError) && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-lg border border-red-500/40 bg-red-50 dark:bg-[#EF4444]/10 text-xs text-red-700 dark:text-[#EF4444]">
+            <span className="leading-relaxed">{authError || profileSyncError}</span>
+            <div className="flex items-center gap-3 shrink-0">
+              {!authError && profileSyncError && user && (
+                <button
+                  type="button"
+                  disabled={profileSyncing}
+                  onClick={() => void retryProfileSync()}
+                  className="min-h-[36px] px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold disabled:opacity-60 cursor-pointer"
+                >
+                  {profileSyncing ? 'Retrying...' : 'Retry Sync'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={clearAuthError}
+                className="min-h-[36px] font-semibold underline shrink-0 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
       </div>
+
+      {/* Angel One SmartAPI Live Connection */}
+      <SmartApiCard
+        status={smartApiStatus}
+        loading={smartApiLoading}
+        onRefreshStatus={onRefreshSmartApiStatus}
+        onConnected={onSmartApiConnected}
+      />
 
       {/* Preferences */}
       <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-5 space-y-5">

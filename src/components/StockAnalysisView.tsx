@@ -5,6 +5,7 @@ import {
   BookmarkPlus,
   ExternalLink,
   Printer,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ import {
   validateScenarioProbabilities,
 } from '../lib/quantEngine';
 import type { SavedStockInput } from '../lib/cloudStore';
+import { formatQuoteBadge } from '../lib/quoteResolver';
 import type { NewsIntelligenceEvent, TimeZoneCode } from '../types/market';
 import { ImpactMeter } from './ImpactMeter';
 import { PriceChart } from './PriceChart';
@@ -65,6 +67,8 @@ interface StockAnalysisViewProps {
   allEvents: NewsIntelligenceEvent[];
   inWatchlist: boolean;
   timeZone: TimeZoneCode;
+  quotesLoading?: boolean;
+  onRefreshQuotes?: () => void;
   onToggleWatchlist: (symbol: string, metadata?: SavedStockInput) => void;
   onBack: () => void;
   onSwitchEvent: (id: string) => void;
@@ -76,6 +80,8 @@ export function StockAnalysisView({
   allEvents,
   inWatchlist,
   timeZone,
+  quotesLoading = false,
+  onRefreshQuotes,
   onToggleWatchlist,
   onBack,
   onSwitchEvent,
@@ -147,13 +153,14 @@ export function StockAnalysisView({
             onClick={() =>
               onToggleWatchlist(event.symbol, {
                 symbol: event.symbol,
-                companyName: event.companyName,
-                exchanges: 'NSE+BSE',
-                bseCode: event.bseCode,
+                companyName: event.quoteCompanyName || event.companyName,
+                exchanges: (event.quoteExchange as SavedStockInput['exchanges']) || 'NSE+BSE',
+                bseCode: event.quoteBseCode || event.bseCode,
+                isin: event.quoteIsin,
                 segment: 'MAINBOARD',
-                lastClose: event.currentPrice,
-                lastChangePct: event.dayChangePct,
-                tradeDate: event.lastUpdatedAt.slice(0, 10),
+                lastClose: event.quoteSource && event.quoteSource !== 'none' ? event.currentPrice : 0,
+                lastChangePct: event.quoteSource && event.quoteSource !== 'none' ? event.dayChangePct : 0,
+                tradeDate: event.quoteDate || '',
               })
             }
             className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
@@ -208,23 +215,57 @@ export function StockAnalysisView({
             </p>
           </div>
 
-          <div className="flex flex-wrap lg:flex-col items-baseline lg:items-end gap-3 shrink-0 font-mono tabular-nums">
-            <div className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-[#F8FAFC]">
-              {formatINR(event.currentPrice)}
+          <div className="flex flex-wrap lg:flex-col items-baseline lg:items-end gap-2 shrink-0 font-mono tabular-nums">
+            <div className="flex items-center gap-2">
+              <div className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-[#F8FAFC]">
+                {event.quoteSource && event.quoteSource !== 'none' ? formatINR(event.currentPrice) : '—'}
+              </div>
+              {onRefreshQuotes && (
+                <button
+                  type="button"
+                  onClick={onRefreshQuotes}
+                  disabled={quotesLoading}
+                  aria-label={`Refresh CMP for ${event.symbol}`}
+                  className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-[#253249] text-slate-500 dark:text-[#94A3B8] hover:border-[#3B82F6] hover:text-[#3B82F6] disabled:opacity-50 cursor-pointer no-print"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${quotesLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                </button>
+              )}
             </div>
-            <div
-              className={`text-sm font-semibold ${
-                event.dayChangePct >= 0
-                  ? 'text-emerald-600 dark:text-[#22C55E]'
-                  : 'text-red-600 dark:text-[#EF4444]'
+            {event.quoteSource && event.quoteSource !== 'none' && (
+              <div
+                className={`text-sm font-semibold ${
+                  event.dayChangePct >= 0
+                    ? 'text-emerald-600 dark:text-[#22C55E]'
+                    : 'text-red-600 dark:text-[#EF4444]'
+                }`}
+              >
+                {event.dayChangePct >= 0 ? '+' : ''}
+                {event.dayChangePct.toFixed(2)}% today
+              </div>
+            )}
+            <span
+              className={`text-[11px] font-sans ${
+                event.quoteSource === 'live'
+                  ? 'text-emerald-600 dark:text-[#22C55E] font-medium'
+                  : event.quoteSource === 'eod'
+                  ? 'text-slate-500 dark:text-[#94A3B8]'
+                  : 'text-amber-700 dark:text-[#F59E0B]'
               }`}
             >
-              {event.dayChangePct >= 0 ? '+' : ''}
-              {event.dayChangePct.toFixed(2)}% today
-            </div>
-            <span className="text-[11px] font-sans text-amber-700 dark:text-[#F59E0B]">
-              Demo Price · Updated {formatDateDDMMMYYYY(event.lastUpdatedAt, timeZone)}
+              {formatQuoteBadge({
+                source: event.quoteSource ?? 'none',
+                exchange: event.quoteExchange,
+                tradeDate: event.quoteDate,
+                resolvedSymbol: event.resolvedSymbol,
+                displaySymbol: event.symbol,
+              })}
             </span>
+            {event.quoteSource && event.quoteSource !== 'none' && event.quoteOpen !== undefined && event.quoteHigh !== undefined && event.quoteLow !== undefined && (
+              <span className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                O {formatINR(event.quoteOpen)} · H {formatINR(event.quoteHigh)} · L {formatINR(event.quoteLow)}
+              </span>
+            )}
           </div>
         </div>
 

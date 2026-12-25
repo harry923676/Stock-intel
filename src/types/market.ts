@@ -69,6 +69,7 @@ export type TimeZoneCode = 'IST' | 'UTC' | 'EST';
 export type NavView =
   | 'dashboard'
   | 'screener'
+  | 'options'
   | 'news'
   | 'analysis'
   | 'assistant'
@@ -85,7 +86,7 @@ export interface MarketIndex {
   value: number;
   change: number;
   changePct: number;
-  status: 'Demo Data' | 'Delayed';
+  status: 'Live' | 'Demo Data' | 'Delayed';
   updatedAt: string;
 }
 
@@ -259,6 +260,17 @@ export interface NewsIntelligenceEvent {
   marketCapCr: number;
   currentPrice: number;
   dayChangePct: number;
+  quoteSource?: 'live' | 'eod' | 'none';
+  quoteDate?: string;
+  quoteExchange?: string;
+  resolvedSymbol?: string;
+  quotePrevClose?: number;
+  quoteOpen?: number;
+  quoteHigh?: number;
+  quoteLow?: number;
+  quoteCompanyName?: string;
+  quoteBseCode?: string;
+  quoteIsin?: string;
   week52High: number;
   week52Low: number;
   headline: string;

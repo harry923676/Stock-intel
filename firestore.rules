@@ -183,6 +183,52 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidBrokerSecretVault(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'broker',
+          'credsCiphertext',
+          'clientCodeMasked',
+          'apiKeyMasked',
+          'connectedAtMs',
+          'expiresAtMs',
+          'updatedAtMs'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'broker',
+          'credsCiphertext',
+          'sessionCiphertext',
+          'clientCodeMasked',
+          'apiKeyMasked',
+          'connectedAtMs',
+          'expiresAtMs',
+          'updatedAtMs'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.broker is string
+        && data.broker == 'angelone'
+        && data.credsCiphertext is string
+        && data.credsCiphertext.size() >= 1
+        && data.credsCiphertext.size() <= 4096
+        && (!('sessionCiphertext' in data) || (data.sessionCiphertext is string && data.sessionCiphertext.size() <= 8192))
+        && data.clientCodeMasked is string
+        && data.clientCodeMasked.size() <= 32
+        && data.apiKeyMasked is string
+        && data.apiKeyMasked.size() <= 32
+        && data.connectedAtMs is number
+        && data.connectedAtMs >= 0
+        && data.expiresAtMs is number
+        && data.expiresAtMs >= 0
+        && data.updatedAtMs is number
+        && data.updatedAtMs >= 0;
+    }
+
     // /users/{userId} — PII-isolated profile (owner only)
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -293,6 +339,26 @@ service cloud.firestore {
           ]);
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(ruleId);
+      }
+
+      // /users/{userId}/brokerSecrets/{docId} — encrypted credentials envelope (single-doc owner only)
+      match /brokerSecrets/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && docId == 'angelone';
+        allow list: if false;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && docId == 'angelone'
+          && isValidBrokerSecretVault(incoming(), userId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && docId == 'angelone'
+          && isValidBrokerSecretVault(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().broker == existing().broker;
+
+        allow delete: if isOwner(userId) && isValidId(userId) && docId == 'angelone';
       }
     }
   }

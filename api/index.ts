@@ -2,6 +2,8 @@ import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
+import { smartApiRouter } from './smartapiRoutes.ts';
+import { optionsRouter } from './optionsRoutes.ts';
 import {
   buildScreenerCsv,
   computeUniverseCounts,
@@ -320,6 +322,8 @@ const batchQuotesSchema = z.object({
 
 export const app = express();
 app.use(express.json({ limit: '1mb' }));
+app.use('/api/smartapi', smartApiRouter);
+app.use('/api/options', optionsRouter);
 
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({

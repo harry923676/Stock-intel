@@ -10,6 +10,7 @@ import {
   Download,
   FileText,
   Filter,
+  Layers,
   Loader2,
   RefreshCw,
   Search,
@@ -32,6 +33,7 @@ interface ScreenerViewProps {
   featuredEvents: NewsIntelligenceEvent[];
   onToggleWatchlist: (symbol: string, metadata?: SavedStockInput) => void;
   onAskAboutStock: (symbol: string) => void;
+  onOpenOptionChain?: (symbol: string) => void;
   onSelectFeaturedEvent: (eventId: string) => void;
 }
 
@@ -181,6 +183,7 @@ export function ScreenerView({
   featuredEvents,
   onToggleWatchlist,
   onAskAboutStock,
+  onOpenOptionChain,
   onSelectFeaturedEvent,
 }: ScreenerViewProps) {
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
@@ -931,35 +934,52 @@ export function ScreenerView({
                         {s.deliveryPct !== null ? `${s.deliveryPct.toFixed(1)}%` : '—'}
                       </td>
                       <td className="py-2.5 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleWatchlist(s.symbol, {
-                              symbol: s.symbol,
-                              companyName: s.name,
-                              exchanges: s.exchanges,
-                              bseCode: s.bseCode,
-                              isin: s.isin,
-                              segment: s.segment,
-                              lastClose: s.close,
-                              lastChangePct: s.changePct,
-                              tradeDate: s.tradeDate,
-                            });
-                          }}
-                          aria-label={saved ? `Remove ${s.symbol} from watchlist` : `Add ${s.symbol} to watchlist`}
-                          className={`min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg cursor-pointer ${
-                            saved
-                              ? 'text-[#3B82F6] bg-[#3B82F6]/10'
-                              : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          {saved ? (
-                            <BookmarkCheck className="w-4 h-4" aria-hidden="true" />
-                          ) : (
-                            <Bookmark className="w-4 h-4" aria-hidden="true" />
+                        <div className="inline-flex items-center justify-end gap-1">
+                          {onOpenOptionChain && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenOptionChain(s.symbol);
+                              }}
+                              aria-label={`Open option chain for ${s.symbol}`}
+                              title={`Open Option Chain for ${s.symbol}`}
+                              className="min-h-[30px] px-2 inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-[#253249] text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:border-[#3B82F6] hover:text-[#3B82F6] cursor-pointer whitespace-nowrap"
+                            >
+                              <Layers className="w-3 h-3" aria-hidden="true" />
+                              <span>Chain</span>
+                            </button>
                           )}
-                        </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleWatchlist(s.symbol, {
+                                symbol: s.symbol,
+                                companyName: s.name,
+                                exchanges: s.exchanges,
+                                bseCode: s.bseCode,
+                                isin: s.isin,
+                                segment: s.segment,
+                                lastClose: s.close,
+                                lastChangePct: s.changePct,
+                                tradeDate: s.tradeDate,
+                              });
+                            }}
+                            aria-label={saved ? `Remove ${s.symbol} from watchlist` : `Add ${s.symbol} to watchlist`}
+                            className={`min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg cursor-pointer ${
+                              saved
+                                ? 'text-[#3B82F6] bg-[#3B82F6]/10'
+                                : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            {saved ? (
+                              <BookmarkCheck className="w-4 h-4" aria-hidden="true" />
+                            ) : (
+                              <Bookmark className="w-4 h-4" aria-hidden="true" />
+                            )}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1086,6 +1106,21 @@ export function ScreenerView({
                     </span>
                   </div>
                 </div>
+                {onOpenOptionChain && (
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenOptionChain(s.symbol);
+                      }}
+                      className="min-h-[34px] px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#253249] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#3B82F6] hover:text-[#3B82F6] cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Option Chain</span>
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -1185,6 +1220,15 @@ export function ScreenerView({
             setSelectedStock(null);
             onAskAboutStock(sym);
           }}
+          onOpenOptionChain={
+            onOpenOptionChain
+              ? () => {
+                  const sym = selectedStock.symbol;
+                  setSelectedStock(null);
+                  onOpenOptionChain(sym);
+                }
+              : undefined
+          }
           onOpenDossier={(evId) => {
             setSelectedStock(null);
             onSelectFeaturedEvent(evId);
@@ -1202,6 +1246,7 @@ function StockSnapshotModal({
   onClose,
   onToggleWatchlist,
   onAskAi,
+  onOpenOptionChain,
   onOpenDossier,
 }: {
   stock: ScreenerStock;
@@ -1210,6 +1255,7 @@ function StockSnapshotModal({
   onClose: () => void;
   onToggleWatchlist: () => void;
   onAskAi: () => void;
+  onOpenOptionChain?: () => void;
   onOpenDossier: (id: string) => void;
 }) {
   const pos = s.changePct > 0;
@@ -1423,6 +1469,17 @@ function StockSnapshotModal({
             )}
           </button>
         </div>
+
+        {onOpenOptionChain && (
+          <button
+            type="button"
+            onClick={onOpenOptionChain}
+            className="w-full min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] text-slate-800 dark:text-[#F8FAFC] hover:border-[#3B82F6] cursor-pointer"
+          >
+            <Layers className="w-3.5 h-3.5 text-[#3B82F6]" aria-hidden="true" />
+            <span>Analyze {s.symbol} Option Chain &amp; Call Strikes</span>
+          </button>
+        )}
 
         {featuredEvent && (
           <button
