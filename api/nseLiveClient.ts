@@ -19,6 +19,7 @@ const NSE_USER_AGENT =
 
 const COOKIE_TTL_MS = 4 * 60 * 1000;
 const LIVE_CACHE_TTL_MS = 14_000;
+const MAX_CONCURRENT_H2_REQUESTS = 3;
 const SAFE_SYMBOL_RE = /^[A-Z0-9&-]{1,24}$/;
 
 interface CookieSession {
@@ -38,33 +39,91 @@ let indicesCache: CacheEntry<Record<string, NseLiveIndexQuote>> | null = null;
 let indicesInFlight: Promise<Record<string, NseLiveIndexQuote> | null> | null = null;
 
 const equityCache = new Map<string, CacheEntry<NseLiveEquityQuote>>();
+const equityInFlight = new Map<string, Promise<NseLiveEquityQuote | null>>();
 const optionChainCache = new Map<string, CacheEntry<NseLiveOptionChainResult>>();
+const optionChainInFlight = new Map<string, Promise<NseLiveOptionChainResult | null>>();
 
-function http2GetRaw(
+let activeH2Requests = 0;
+const h2WaitQueue: Array<() => void> = [];
+
+async function withH2Slot<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeH2Requests >= MAX_CONCURRENT_H2_REQUESTS) {
+    await new Promise<void>((resolve) => h2WaitQueue.push(resolve));
+  }
+  activeH2Requests += 1;
+  try {
+    return await fn();
+  } finally {
+    activeH2Requests -= 1;
+    const next = h2WaitQueue.shift();
+    if (next) next();
+  }
+}
+
+export function http2GetRaw(
   reqPath: string,
   cookieHeader: string,
   accept: string,
-  timeoutMs = 7000
+  timeoutMs = 7000,
+  origin = NSE_ORIGIN
 ): Promise<{ status: number; setCookies: string[]; body: string }> {
   return new Promise((resolve, reject) => {
-    const client = http2.connect(NSE_ORIGIN);
     let settled = false;
+    let req: http2.ClientHttp2Stream | null = null;
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+
+    const client = http2.connect(origin, {
+      settings: {
+        enablePush: false,
+      },
+    });
 
     const cleanup = () => {
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
       try {
-        client.close();
+        if (req && !req.destroyed) req.destroy();
       } catch {
-        // Ignore close errors
+        // Ignore stream destroy errors
+      }
+      try {
+        if (!client.destroyed) client.destroy();
+      } catch {
+        // Ignore session destroy errors
       }
     };
 
-    client.on('error', (err) => {
-      if (!settled) {
-        settled = true;
-        cleanup();
-        reject(err);
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err instanceof Error ? err : new Error(String(err)));
+    };
+
+    // Guard every session-level failure and disable/neutralize any unsolicited server push streams.
+    client.on('error', fail);
+    client.on('frameError', (_type, code) => fail(new Error(`HTTP/2 frame error (${code})`)));
+    client.on('goaway', (code) => {
+      if (!settled && code !== 0) {
+        fail(new Error(`HTTP/2 GOAWAY (${code})`));
       }
     });
+    client.on('stream', (pushedStream) => {
+      pushedStream.on('error', () => {
+        // Absorb push-stream errors so Node never crashes on unhandled 'error' events.
+      });
+      try {
+        pushedStream.destroy();
+      } catch {
+        // Ignore
+      }
+    });
+
+    timeoutHandle = setTimeout(() => {
+      fail(new Error('NSE request timed out'));
+    }, timeoutMs);
 
     const headers: http2.OutgoingHttpHeaders = {
       ':path': reqPath,
@@ -73,25 +132,27 @@ function http2GetRaw(
       accept,
       'accept-language': 'en-US,en;q=0.9',
       'accept-encoding': 'gzip, deflate, br',
-      referer: `${NSE_ORIGIN}/option-chain`,
+      referer: `${origin}/option-chain`,
     };
     if (cookieHeader) {
       headers.cookie = cookieHeader;
     }
 
-    const req = client.request(headers);
-    req.setTimeout(timeoutMs, () => {
-      if (!settled) {
-        settled = true;
-        try {
-          req.close();
-        } catch {
-          // Ignore
-        }
-        cleanup();
-        reject(new Error('NSE request timed out'));
+    try {
+      if (client.destroyed || client.closed) {
+        fail(new Error('HTTP/2 session closed before request'));
+        return;
       }
-    });
+      req = client.request(headers);
+    } catch (err) {
+      fail(err);
+      return;
+    }
+
+    // Attach error listener immediately on the very next statement before any async work or timeout.
+    req.on('error', fail);
+    req.on('frameError', (_type, code) => fail(new Error(`HTTP/2 stream frame error (${code})`)));
+    req.on('aborted', () => fail(new Error('NSE HTTP/2 stream aborted')));
 
     let status = 0;
     let setCookies: string[] = [];
@@ -107,14 +168,6 @@ function http2GetRaw(
 
     req.on('data', (chunk: Buffer) => {
       chunks.push(chunk);
-    });
-
-    req.on('error', (err) => {
-      if (!settled) {
-        settled = true;
-        cleanup();
-        reject(err);
-      }
     });
 
     req.on('end', () => {
@@ -133,8 +186,27 @@ function http2GetRaw(
       resolve({ status, setCookies, body });
     });
 
-    req.end();
+    req.on('close', () => {
+      if (!settled) {
+        fail(new Error('NSE HTTP/2 stream closed before response completed'));
+      }
+    });
+
+    try {
+      req.end();
+    } catch (err) {
+      fail(err);
+    }
   });
+}
+
+async function http2GetWithSlot(
+  reqPath: string,
+  cookieHeader: string,
+  accept: string,
+  timeoutMs = 7000
+): Promise<{ status: number; setCookies: string[]; body: string }> {
+  return withH2Slot(() => http2GetRaw(reqPath, cookieHeader, accept, timeoutMs));
 }
 
 async function ensureNseSessionCookie(forceRefresh = false): Promise<string> {
@@ -158,7 +230,12 @@ async function ensureNseSessionCookie(forceRefresh = false): Promise<string> {
     };
 
     try {
-      const home = await http2GetRaw('/', '', 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 6000);
+      const home = await http2GetWithSlot(
+        '/',
+        '',
+        'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        6000
+      );
       absorb(home.setCookies);
     } catch {
       // Fallback below
@@ -168,7 +245,7 @@ async function ensureNseSessionCookie(forceRefresh = false): Promise<string> {
       .map(([k, v]) => `${k}=${v}`)
       .join('; ');
     try {
-      const oc = await http2GetRaw(
+      const oc = await http2GetWithSlot(
         '/option-chain',
         currentHeader,
         'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -200,11 +277,11 @@ async function ensureNseSessionCookie(forceRefresh = false): Promise<string> {
 async function fetchNseJson(reqPath: string, timeoutMs = 7500): Promise<unknown | null> {
   try {
     const cookie = await ensureNseSessionCookie(false);
-    let resp = await http2GetRaw(reqPath, cookie, 'application/json, text/plain, */*', timeoutMs);
+    let resp = await http2GetWithSlot(reqPath, cookie, 'application/json, text/plain, */*', timeoutMs);
     if (resp.status === 401 || resp.status === 403 || resp.status === 302) {
       const freshCookie = await ensureNseSessionCookie(true);
       if (freshCookie) {
-        resp = await http2GetRaw(reqPath, freshCookie, 'application/json, text/plain, */*', timeoutMs);
+        resp = await http2GetWithSlot(reqPath, freshCookie, 'application/json, text/plain, */*', timeoutMs);
       }
     }
     if (resp.status !== 200 || !resp.body || resp.body.trimStart().startsWith('<')) {
@@ -254,16 +331,28 @@ export async function fetchNseLiveEquityQuote(rawSymbol: string): Promise<NseLiv
     return cached.value;
   }
 
-  const reqPath = `/api/NextApi/apiClient/GetQuoteApi?functionName=getSymbolData&marketType=N&series=EQ&symbol=${encodeURIComponent(
-    symbol
-  )}`;
-  const json = await fetchNseJson(reqPath, 7000);
-  if (!json) return null;
-  const parsed = parseNseNextEquityQuote(json);
-  if (!parsed) return null;
+  const pending = equityInFlight.get(symbol);
+  if (pending) return pending;
 
-  equityCache.set(symbol, { value: parsed, expiresAt: Date.now() + LIVE_CACHE_TTL_MS });
-  return parsed;
+  const p = (async () => {
+    const reqPath = `/api/NextApi/apiClient/GetQuoteApi?functionName=getSymbolData&marketType=N&series=EQ&symbol=${encodeURIComponent(
+      symbol
+    )}`;
+    const json = await fetchNseJson(reqPath, 7000);
+    if (!json) return null;
+    const parsed = parseNseNextEquityQuote(json);
+    if (!parsed) return null;
+
+    equityCache.set(symbol, { value: parsed, expiresAt: Date.now() + LIVE_CACHE_TTL_MS });
+    return parsed;
+  })();
+
+  equityInFlight.set(symbol, p);
+  try {
+    return await p;
+  } finally {
+    if (equityInFlight.get(symbol) === p) equityInFlight.delete(symbol);
+  }
 }
 
 export async function fetchNseLiveMarketQuoteInput(
@@ -293,20 +382,32 @@ export async function fetchNseLiveOptionChain(params: {
     return cached.value;
   }
 
-  const nseType = params.instrumentType === 'INDEX' ? 'Indices' : 'Equity';
-  const nseExpiry = formatIsoToNseExpiry(params.expiryIso);
-  const reqPath = `/api/option-chain-v3?type=${nseType}&symbol=${encodeURIComponent(
-    symbol
-  )}&expiry=${encodeURIComponent(nseExpiry)}`;
+  const pending = optionChainInFlight.get(cacheKey);
+  if (pending) return pending;
 
-  const json = await fetchNseJson(reqPath, 8000);
-  if (!json) return null;
-  const converted = convertNseOptionChainV3ToOverlay({
-    payload: json,
-    lotSize: params.lotSize,
-  });
-  if (!converted) return null;
+  const p = (async () => {
+    const nseType = params.instrumentType === 'INDEX' ? 'Indices' : 'Equity';
+    const nseExpiry = formatIsoToNseExpiry(params.expiryIso);
+    const reqPath = `/api/option-chain-v3?type=${nseType}&symbol=${encodeURIComponent(
+      symbol
+    )}&expiry=${encodeURIComponent(nseExpiry)}`;
 
-  optionChainCache.set(cacheKey, { value: converted, expiresAt: Date.now() + LIVE_CACHE_TTL_MS });
-  return converted;
+    const json = await fetchNseJson(reqPath, 8000);
+    if (!json) return null;
+    const converted = convertNseOptionChainV3ToOverlay({
+      payload: json,
+      lotSize: params.lotSize,
+    });
+    if (!converted) return null;
+
+    optionChainCache.set(cacheKey, { value: converted, expiresAt: Date.now() + LIVE_CACHE_TTL_MS });
+    return converted;
+  })();
+
+  optionChainInFlight.set(cacheKey, p);
+  try {
+    return await p;
+  } finally {
+    if (optionChainInFlight.get(cacheKey) === p) optionChainInFlight.delete(cacheKey);
+  }
 }
