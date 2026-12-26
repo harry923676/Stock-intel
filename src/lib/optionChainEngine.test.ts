@@ -184,4 +184,24 @@ describe('optionChainEngine', () => {
     assert.ok(ce5600?.delta !== null && ce5600?.delta !== undefined && ce5600.delta > 0.5);
     assert.equal(snap.summary.netOiBias, 'Bearish');
   });
+
+  it('uses NSE SttlmPric mark-to-market when option volume is 0 instead of stale ClsPric', () => {
+    const staleZeroVolCsv = [
+      'TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,XpryDt,FininstrmActlXpryDt,StrkPric,OptnTp,FinInstrmNm,OpnPric,HghPric,LwPric,ClsPric,LastPric,PrvsClsgPric,UndrlygPric,SttlmPric,OpnIntrst,ChngInOpnIntrst,TtlTradgVol,TtlTrfVal,TtlNbOfTxsExctd,SsnId,NewBrdLotQty',
+      // Volume = 0, stale ClsPric = 1157.40 vs accurate SttlmPric = 372.80
+      '2026-12-24,2026-12-24,FO,NSE,STO,1,,HAL,,2026-12-29,2026-12-29,6050.00,PE,HAL6050PE,0,0,0,1157.40,1157.40,1157.40,5677.60,372.80,1500,0,0,0,0,F1,150',
+      // Active Volume = 1200 -> should use ClsPric = 112.50
+      '2026-12-24,2026-12-24,FO,NSE,STO,2,,HAL,,2026-12-29,2026-12-29,5700.00,CE,HAL5700CE,108,125,102,112.50,113.00,104.00,5677.60,111.90,250000,32000,1200,10000000,450,F1,150',
+    ].join('\n');
+
+    const rows = parseNseFoUdiffCsv(staleZeroVolCsv);
+    const snap = buildOptionChainSnapshot({ allRows: rows, symbol: 'HAL' });
+    assert.ok(snap !== null);
+    const pe6050 = snap.rows.find((r) => r.strike === 6050)?.put;
+    const ce5700 = snap.rows.find((r) => r.strike === 5700)?.call;
+    assert.equal(pe6050?.ltp, 372.8);
+    assert.equal(pe6050?.priceSource, 'settlement');
+    assert.equal(ce5700?.ltp, 112.5);
+    assert.equal(ce5700?.priceSource, 'trade');
+  });
 });

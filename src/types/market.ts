@@ -86,8 +86,46 @@ export interface MarketIndex {
   value: number;
   change: number;
   changePct: number;
-  status: 'Live' | 'Demo Data' | 'Delayed';
+  status: 'Live' | 'NSE Live' | 'Market' | 'NSE EOD' | 'Demo Data' | 'Delayed';
   updatedAt: string;
+  tradeDate?: string;
+}
+
+export interface MarketBreadthData {
+  advancing: number;
+  declining: number;
+  unchanged: number;
+  total: number;
+  sentimentScore: number;
+  sentimentLabel: string;
+  sourceLabel: string;
+  tradeDate?: string | null;
+}
+
+export interface StockHistoryData {
+  symbol: string;
+  resolvedSymbol: string;
+  candles: PriceCandle[];
+  latestPrice: number;
+  prevClose: number;
+  change: number;
+  changePct: number;
+  open: number;
+  high: number;
+  low: number;
+  volume: number;
+  week52High: number | null;
+  week52Low: number | null;
+  ema9: number | null;
+  ema20: number | null;
+  sma20: number | null;
+  rsi14: number | null;
+  atr14: number | null;
+  immediateSupport: number | null;
+  immediateResistance: number | null;
+  relativeVolume: number | null;
+  source: 'yahoo' | 'eod';
+  asOf: string;
 }
 
 export interface SourceReference {
@@ -260,7 +298,8 @@ export interface NewsIntelligenceEvent {
   marketCapCr: number;
   currentPrice: number;
   dayChangePct: number;
-  quoteSource?: 'live' | 'eod' | 'none';
+  quoteSource?: 'live' | 'market' | 'eod' | 'none';
+  quoteProvider?: 'angelone' | 'nse-live' | 'yahoo';
   quoteDate?: string;
   quoteExchange?: string;
   resolvedSymbol?: string;

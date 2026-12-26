@@ -2,12 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildEquityTokenMap,
+  chunkExchangeTokens,
+  classifySmartApiFailure,
   formatRemainingDuration,
+  isPublicIpAddress,
   isSessionActive,
   isSmartApiAuthError,
   mapRawIndicesToMarketIndices,
+  maskRelayHost,
   maskSecret,
   normalizeSmartApiQuote,
+  parseAndValidateRelayUrl,
   parseTotpInput,
   SMARTAPI_SESSION_TTL_MS,
 } from './smartApiEngine.ts';
@@ -84,3 +89,76 @@ test('isSmartApiAuthError detects expired token codes and messages', () => {
   assert.equal(isSmartApiAuthError('', 'Invalid Token provided'), true);
   assert.equal(isSmartApiAuthError('AB1004', 'Too many requests'), false);
 });
+
+test('chunkExchangeTokens splits multi-exchange token lists into <=50-token batches', () => {
+  const tokens = Array.from({ length: 120 }, (_, i) => String(1000 + i));
+  const chunks = chunkExchangeTokens({ NFO: tokens, NSE: ['99926000'] }, 50);
+  assert.equal(chunks.length, 3);
+  const totalCount = chunks.reduce(
+    (sum, c) => sum + (c.NFO?.length ?? 0) + (c.NSE?.length ?? 0),
+    0
+  );
+  assert.equal(totalCount, 121);
+  assert.equal((chunks[0].NFO?.length ?? 0) + (chunks[0].NSE?.length ?? 0), 50);
+  assert.equal((chunks[1].NFO?.length ?? 0) + (chunks[1].NSE?.length ?? 0), 50);
+  assert.equal((chunks[2].NFO?.length ?? 0) + (chunks[2].NSE?.length ?? 0), 21);
+});
+
+test('parseAndValidateRelayUrl and isPublicIpAddress accept valid HTTPS relays and block internal targets', () => {
+  assert.deepEqual(parseAndValidateRelayUrl('  '), { ok: true, normalizedUrl: '', hostname: '' });
+  const valid = parseAndValidateRelayUrl('https://angel-relay.example.in/proxy/');
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(valid.normalizedUrl, 'https://angel-relay.example.in/proxy');
+    assert.equal(maskRelayHost(valid.normalizedUrl), 'angel-relay.example.in');
+  }
+
+  assert.equal(parseAndValidateRelayUrl('http://angel-relay.example.in').ok, false);
+  assert.equal(parseAndValidateRelayUrl('https://user:pass@angel-relay.example.in').ok, false);
+  assert.equal(parseAndValidateRelayUrl('https://localhost:8443').ok, false);
+  assert.equal(parseAndValidateRelayUrl('https://internal.local').ok, false);
+  assert.equal(parseAndValidateRelayUrl('https://127.0.0.1').ok, false);
+  assert.equal(parseAndValidateRelayUrl('https://169.254.169.254').ok, false);
+  assert.equal(parseAndValidateRelayUrl('https://10.0.0.5').ok, false);
+  assert.equal(parseAndValidateRelayUrl('https://192.168.1.10').ok, false);
+
+  assert.equal(isPublicIpAddress('103.82.178.77'), true);
+  assert.equal(isPublicIpAddress('127.0.0.1'), false);
+  assert.equal(isPublicIpAddress('169.254.169.254'), false);
+  assert.equal(isPublicIpAddress('172.18.0.1'), false);
+  assert.equal(isPublicIpAddress('::1'), false);
+  assert.equal(isPublicIpAddress('fe80::1'), false);
+});
+
+test('classifySmartApiFailure separates timeout, WAF 403, DNS/TLS, and broker rejections cleanly', () => {
+  const timeoutErr = new Error('The operation was aborted due to timeout');
+  timeoutErr.name = 'TimeoutError';
+  const resTimeout = classifySmartApiFailure({ err: timeoutErr, isRelay: false });
+  assert.equal(resTimeout.code, 'timeout');
+  assert.match(resTimeout.message, /timed out/i);
+
+  const resWaf = classifySmartApiFailure({
+    httpStatus: 403,
+    bodyText: '<HTML><TITLE>Access Denied</TITLE></HTML>',
+    isRelay: false,
+  });
+  assert.equal(resWaf.code, 'waf_block');
+
+  const dnsErr = Object.assign(new Error('getaddrinfo ENOTFOUND bad.relay.example'), {
+    code: 'ENOTFOUND',
+  });
+  const resDns = classifySmartApiFailure({
+    err: dnsErr,
+    isRelay: true,
+    targetHost: 'bad.relay.example',
+  });
+  assert.equal(resDns.code, 'dns_tls');
+
+  const resBroker = classifySmartApiFailure({
+    httpStatus: 200,
+    apiMessage: 'Invalid TOTP',
+  });
+  assert.equal(resBroker.code, 'broker_rejected');
+  assert.equal(resBroker.message, 'Invalid TOTP');
+});
+

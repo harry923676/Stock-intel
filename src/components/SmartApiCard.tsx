@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  Activity,
+  AlertTriangle,
   CheckCircle2,
   Clock,
+  Globe,
   KeyRound,
   Loader2,
   Lock,
@@ -24,6 +27,29 @@ export interface SmartApiStatus {
   remainingText: string;
   usingEphemeralKey?: boolean;
   needsReentryAfterRestart?: boolean;
+  relayConfigured?: boolean;
+  relaySource?: 'user' | 'env' | 'none';
+  relayHostMasked?: string;
+  userRelayUrl?: string;
+  envRelayConfigured?: boolean;
+  envRelayHostMasked?: string;
+}
+
+interface ConnectionDiagnostic {
+  reachable: boolean;
+  diagnosticCode: string;
+  message: string;
+  hint?: string;
+  latencyMs: number;
+  targetHost: string;
+  relaySource?: 'user' | 'env' | 'direct';
+  scripMaster?: {
+    reachable: boolean;
+    status?: number;
+    latencyMs: number;
+    error?: string;
+  };
+  checkedAt?: string;
 }
 
 interface SmartApiCardProps {
@@ -41,15 +67,26 @@ export function SmartApiCard({
 }: SmartApiCardProps) {
   const { user, signingIn, signInWithGoogle } = useAuth();
   const [editingCreds, setEditingCreds] = useState(false);
+  const [editingRelay, setEditingRelay] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [clientCode, setClientCode] = useState('');
   const [mpin, setMpin] = useState('');
+  const [relayUrl, setRelayUrl] = useState('');
   const [totp, setTotp] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [diagnostic, setDiagnostic] = useState<ConnectionDiagnostic | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const showFullForm = !status?.hasCredentials || editingCreds;
+
+  // Sync saved vault relay URL into the edit input when status loads (without clobbering active typing)
+  useEffect(() => {
+    if (!editingCreds && !editingRelay && status?.userRelayUrl !== undefined) {
+      setRelayUrl(status.userRelayUrl);
+    }
+  }, [status?.userRelayUrl, editingCreds, editingRelay]);
 
   const getBearerHeaders = async (): Promise<Record<string, string>> => {
     if (!user) throw new Error('Please sign in with Google first.');
@@ -58,6 +95,34 @@ export function SmartApiCard({
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     };
+  };
+
+  const handleTestConnection = async () => {
+    setActionError(null);
+    setActionNotice(null);
+    setTesting(true);
+    try {
+      const headers = await getBearerHeaders();
+      const bodyPayload: Record<string, string> = {};
+      if (showFullForm || editingRelay) {
+        bodyPayload.relayUrl = relayUrl.trim();
+      }
+      const resp = await fetch('/api/smartapi/test-connection', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(bodyPayload),
+      });
+      const json = (await resp.json()) as ConnectionDiagnostic & { error?: string };
+      if (!resp.ok) {
+        setActionError(json.error || 'Connection probe failed.');
+        return;
+      }
+      setDiagnostic(json);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to run connection test.');
+    } finally {
+      setTesting(false);
+    }
   };
 
   const handleConnect = async (e: React.FormEvent) => {
@@ -80,6 +145,9 @@ export function SmartApiCard({
       body.apiKey = apiKey.trim();
       body.clientCode = clientCode.trim().toUpperCase();
       body.mpin = mpin.trim();
+      body.relayUrl = relayUrl.trim();
+    } else if (editingRelay) {
+      body.relayUrl = relayUrl.trim();
     }
 
     setSubmitting(true);
@@ -90,9 +158,31 @@ export function SmartApiCard({
         headers,
         body: JSON.stringify(body),
       });
-      const json = (await resp.json()) as { error?: string; persisted?: boolean };
+      const json = (await resp.json()) as {
+        error?: string;
+        persisted?: boolean;
+        diagnosticCode?: string;
+        hint?: string;
+        latencyMs?: number;
+        targetHost?: string;
+        relaySource?: 'user' | 'env' | 'direct';
+      };
+
       if (!resp.ok) {
-        setActionError(json.error || 'Could not connect to Angel One SmartAPI.');
+        const msg = json.error || 'Could not connect to Angel One SmartAPI.';
+        setActionError(msg);
+        if (json.diagnosticCode || json.latencyMs !== undefined) {
+          setDiagnostic({
+            reachable: false,
+            diagnosticCode: json.diagnosticCode || 'http_error',
+            message: msg,
+            hint: json.hint,
+            latencyMs: json.latencyMs ?? 0,
+            targetHost: json.targetHost || 'apiconnect.angelone.in',
+            relaySource: json.relaySource,
+            checkedAt: new Date().toISOString(),
+          });
+        }
         return;
       }
 
@@ -102,6 +192,19 @@ export function SmartApiCard({
       setMpin('');
       setTotp('');
       setEditingCreds(false);
+      setEditingRelay(false);
+      setDiagnostic(
+        json.latencyMs
+          ? {
+              reachable: true,
+              diagnosticCode: 'ok',
+              message: `Authenticated via ${json.targetHost || 'apiconnect.angelone.in'}.`,
+              latencyMs: json.latencyMs,
+              targetHost: json.targetHost || 'apiconnect.angelone.in',
+              checkedAt: new Date().toISOString(),
+            }
+          : null
+      );
       setActionNotice(
         'Connected to Angel One SmartAPI for 24 hours. Live quotes are now active.'
       );
@@ -132,11 +235,14 @@ export function SmartApiCard({
   const handleDeleteCredentials = async () => {
     setActionError(null);
     setActionNotice(null);
+    setDiagnostic(null);
     setSubmitting(true);
     try {
       const headers = await getBearerHeaders();
       await fetch('/api/smartapi/credentials', { method: 'DELETE', headers });
       setEditingCreds(false);
+      setEditingRelay(false);
+      setRelayUrl('');
       setActionNotice('Saved SmartAPI credentials removed from your account vault.');
       await onRefreshStatus();
     } catch {
@@ -171,7 +277,7 @@ export function SmartApiCard({
               ) : null}
             </div>
             <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-0.5">
-              Store your API credentials once encrypted on the server, then unlock live NSE/BSE prices with a 6-digit TOTP once every 24 hours.
+              Store your API credentials once encrypted on the server, optionally route via an HTTPS relay, and unlock live NSE/BSE prices with a 6-digit TOTP every 24h.
             </p>
           </div>
         </div>
@@ -186,7 +292,7 @@ export function SmartApiCard({
             type="button"
             onClick={() => void signInWithGoogle()}
             disabled={signingIn}
-            className="min-h-[38px] px-3.5 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white shrink-0 cursor-pointer"
+            className="min-h-[38px] px-3.5 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white shrink-0 whitespace-nowrap cursor-pointer"
           >
             <span className="p-0.5 rounded bg-white">
               <GoogleLogo className="w-3.5 h-3.5" />
@@ -206,6 +312,9 @@ export function SmartApiCard({
               <p>
                 Client: <strong>{status.clientCodeMasked}</strong> · API Key:{' '}
                 <strong>{status.apiKeyMasked}</strong>
+                {status.relayConfigured && status.relayHostMasked
+                  ? ` · Relay: ${status.relayHostMasked}`
+                  : ''}
               </p>
               <p className="font-sans text-slate-600 dark:text-[#94A3B8]">
                 24-hour TOTP session active ({status.remainingText} remaining). Live NIFTY 50, SENSEX, BANKNIFTY, NIFTY IT, INDIA VIX, and Watchlist quotes refresh automatically.
@@ -214,17 +323,33 @@ export function SmartApiCard({
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
+                onClick={() => void handleTestConnection()}
+                disabled={testing || submitting}
+                className="min-h-[36px] px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-[#253249] bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer"
+              >
+                {testing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>{testing ? 'Testing...' : 'Test Connection'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => void handleDisconnect()}
                 disabled={submitting}
-                className="min-h-[36px] px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-[#253249] bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="min-h-[36px] px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-[#253249] bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>End Session</span>
               </button>
               <button
                 type="button"
-                onClick={() => setEditingCreds(true)}
-                className="min-h-[36px] px-3 text-xs font-medium rounded-lg border border-slate-300 dark:border-[#253249] text-slate-700 dark:text-slate-200 cursor-pointer"
+                onClick={() => {
+                  setRelayUrl(status.userRelayUrl ?? '');
+                  setEditingCreds(true);
+                }}
+                className="min-h-[36px] px-3 text-xs font-medium rounded-lg border border-slate-300 dark:border-[#253249] text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer"
               >
                 Update Keys
               </button>
@@ -235,37 +360,59 @@ export function SmartApiCard({
         <form onSubmit={(e) => void handleConnect(e)} className="space-y-3" autoComplete="off">
           {status?.needsReentryAfterRestart && (
             <div className="p-3 rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-[#F59E0B]/10 text-xs text-amber-800 dark:text-amber-300">
-              Server restarted without a fixed <span className="font-mono">SMARTAPI_VAULT_SECRET</span>. Please re-enter your credentials once, and consider setting <span className="font-mono">SMARTAPI_VAULT_SECRET</span> in Secrets / Vercel Env Vars so they persist across restarts.
+              Server restarted without a fixed <span className="font-mono">SMARTAPI_VAULT_SECRET</span>. Please re-enter your credentials once, and consider setting <span className="font-mono">SMARTAPI_VAULT_SECRET</span> in Secrets / Env Vars so they persist across restarts.
             </div>
           )}
 
           {!showFullForm && status?.hasCredentials && (
             <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-[#253249] text-xs">
-              <span className="font-mono text-slate-700 dark:text-slate-300">
-                Saved: Client <strong>{status.clientCodeMasked}</strong> · Key{' '}
-                <strong>{status.apiKeyMasked}</strong>
-                {status.source === 'env' ? ' (server env)' : ' (encrypted vault)'}
-              </span>
-              {status.source !== 'env' && (
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setEditingCreds(true)}
-                    className="font-medium text-[#3B82F6] hover:underline cursor-pointer"
-                  >
-                    Update Keys
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteCredentials()}
-                    disabled={submitting}
-                    className="inline-flex items-center gap-1 font-medium text-red-600 dark:text-[#EF4444] hover:underline cursor-pointer"
-                  >
-                    <Trash2 className="w-3 h-3" aria-hidden="true" />
-                    Remove
-                  </button>
-                </div>
-              )}
+              <div className="font-mono text-slate-700 dark:text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>
+                  Saved: Client <strong>{status.clientCodeMasked}</strong> · Key{' '}
+                  <strong>{status.apiKeyMasked}</strong>
+                  {status.source === 'env' ? ' (server env)' : ' (encrypted vault)'}
+                </span>
+                {status.relayConfigured && status.relayHostMasked && (
+                  <span className="text-sky-700 dark:text-[#38BDF8]">
+                    · Relay: {status.relayHostMasked} ({status.relaySource === 'env' ? 'server env' : 'vault'})
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRelayUrl(status.userRelayUrl ?? '');
+                    setEditingRelay((v) => !v);
+                  }}
+                  className="font-medium text-sky-600 dark:text-[#38BDF8] hover:underline whitespace-nowrap cursor-pointer"
+                >
+                  {editingRelay ? 'Hide Relay' : status.relayConfigured ? 'Edit Relay' : 'Add Relay URL'}
+                </button>
+                {status.source !== 'env' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRelayUrl(status.userRelayUrl ?? '');
+                        setEditingCreds(true);
+                      }}
+                      className="font-medium text-[#3B82F6] hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      Update Keys
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteCredentials()}
+                      disabled={submitting}
+                      className="inline-flex items-center gap-1 font-medium text-red-600 dark:text-[#EF4444] hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      Remove
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           )}
 
@@ -326,6 +473,37 @@ export function SmartApiCard({
             </div>
           )}
 
+          {(showFullForm || editingRelay) && (
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label
+                  htmlFor="smartapi-relay"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-[#94A3B8]"
+                >
+                  <Globe className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                  <span>Custom Angel One Relay URL (Optional)</span>
+                </label>
+                {status?.envRelayConfigured && status.envRelayHostMasked && (
+                  <span className="text-[11px] font-mono text-sky-600 dark:text-[#38BDF8]">
+                    Server fallback: {status.envRelayHostMasked}
+                  </span>
+                )}
+              </div>
+              <input
+                id="smartapi-relay"
+                type="url"
+                value={relayUrl}
+                onChange={(e) => setRelayUrl(e.target.value)}
+                placeholder="https://your-indian-relay.example.com (leave blank for server default / direct)"
+                autoComplete="off"
+                className="w-full min-h-[40px] px-3 text-xs font-mono rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                HTTPS proxy base URL forwarding <span className="font-mono">/rest/...</span> paths to Angel One when hosting on cloud IPs outside India. Or set <span className="font-mono">SMARTAPI_RELAY_URL</span> in server secrets.
+              </p>
+            </div>
+          )}
+
           <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
             <div className="sm:w-52">
               <label
@@ -347,11 +525,11 @@ export function SmartApiCard({
               />
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="submit"
-                disabled={submitting}
-                className="min-h-[42px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white disabled:opacity-60 cursor-pointer"
+                disabled={submitting || testing}
+                className="min-h-[42px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white disabled:opacity-60 whitespace-nowrap cursor-pointer"
               >
                 {submitting ? (
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -360,11 +538,26 @@ export function SmartApiCard({
                 )}
                 <span>{showFullForm ? 'Save & Connect (24h)' : 'Connect with TOTP (24h)'}</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => void handleTestConnection()}
+                disabled={testing || submitting}
+                className="min-h-[42px] px-3.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-700 dark:text-slate-200 hover:border-[#3B82F6] disabled:opacity-60 whitespace-nowrap cursor-pointer"
+              >
+                {testing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3B82F6]" aria-hidden="true" />
+                ) : (
+                  <Activity className="w-3.5 h-3.5 text-[#3B82F6]" aria-hidden="true" />
+                )}
+                <span>{testing ? 'Testing...' : 'Test Connection'}</span>
+              </button>
+
               {editingCreds && status?.hasCredentials && (
                 <button
                   type="button"
                   onClick={() => setEditingCreds(false)}
-                  className="min-h-[42px] px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] text-slate-600 dark:text-slate-300 cursor-pointer"
+                  className="min-h-[42px] px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] text-slate-600 dark:text-slate-300 whitespace-nowrap cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -375,16 +568,82 @@ export function SmartApiCard({
           <p className="inline-flex items-start gap-1.5 text-[11px] text-slate-500 dark:text-[#94A3B8]">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" aria-hidden="true" />
             <span>
-              Credentials are encrypted on the server with AES-256-GCM before storage and are never saved in your browser.
+              Credentials and relay URL are encrypted on the server with AES-256-GCM before storage. Live NSE India fallback remains active whenever SmartAPI is disconnected.
               {status?.usingEphemeralKey
-                ? ' Tip: set SMARTAPI_VAULT_SECRET in Secrets / Vercel Env Vars so saved credentials stay unlocked across restarts.'
+                ? ' Tip: set SMARTAPI_VAULT_SECRET in Secrets / Env Vars so saved credentials stay unlocked across restarts.'
                 : ''}
             </span>
           </p>
         </form>
       )}
 
-      {actionError && (
+      {diagnostic && (
+        <div
+          aria-live="polite"
+          className={`p-3.5 rounded-lg border text-xs space-y-2 ${
+            diagnostic.reachable
+              ? 'border-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-500/10'
+              : 'border-red-500/35 bg-red-50/70 dark:bg-[#EF4444]/10'
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {diagnostic.reachable ? (
+                <CheckCircle2 className="w-4 h-4 text-[#16A34A] dark:text-[#22C55E] shrink-0" aria-hidden="true" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-[#DC2626] dark:text-[#EF4444] shrink-0" aria-hidden="true" />
+              )}
+              <span
+                className={`font-semibold ${
+                  diagnostic.reachable
+                    ? 'text-emerald-800 dark:text-[#22C55E]'
+                    : 'text-red-800 dark:text-[#EF4444]'
+                }`}
+              >
+                {diagnostic.message}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3 font-mono tabular-nums text-[11px] text-slate-600 dark:text-[#94A3B8] shrink-0">
+              <span>Host: {diagnostic.targetHost}</span>
+              <span>
+                Latency:{' '}
+                <strong className="text-slate-900 dark:text-[#F8FAFC]">
+                  {diagnostic.latencyMs.toLocaleString('en-IN')} ms
+                </strong>
+              </span>
+            </div>
+          </div>
+
+          {diagnostic.hint && (
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+              {diagnostic.hint}
+            </p>
+          )}
+
+          {diagnostic.scripMaster && (
+            <div className="pt-1.5 border-t border-slate-200/70 dark:border-[#253249] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-600 dark:text-[#94A3B8]">
+              <span>
+                Scrip Master:{' '}
+                <strong
+                  className={
+                    diagnostic.scripMaster.reachable
+                      ? 'text-[#16A34A] dark:text-[#22C55E]'
+                      : 'text-[#D97706] dark:text-[#F59E0B]'
+                  }
+                >
+                  {diagnostic.scripMaster.reachable
+                    ? 'Reachable'
+                    : diagnostic.scripMaster.error || 'Unavailable'}
+                </strong>
+              </span>
+              <span>{diagnostic.scripMaster.latencyMs.toLocaleString('en-IN')} ms</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {actionError && !diagnostic && (
         <div className="p-3 rounded-lg border border-red-500/40 bg-red-50 dark:bg-[#EF4444]/10 text-xs text-red-700 dark:text-[#EF4444]">
           {actionError}
         </div>

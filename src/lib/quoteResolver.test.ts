@@ -5,6 +5,7 @@ import {
   buildQuoteSymbolBatches,
   buildResolvedQuoteMap,
   formatQuoteBadge,
+  overlayLiveScreenerStocks,
   resolveQuerySymbol,
 } from './quoteResolver.ts';
 import type { ScreenerStock } from './screenerEngine.ts';
@@ -64,10 +65,11 @@ test('buildQuoteSymbolBatches deduplicates, includes alias target, and chunks by
   ]);
 });
 
-test('buildResolvedQuoteMap enforces Live > EOD > None priority and resolves aliases', () => {
+test('buildResolvedQuoteMap enforces Live > Market > EOD > None priority and resolves aliases', () => {
   const eodQuotes: Record<string, ScreenerStock> = {
     HAL: makeEod({ symbol: 'HAL', close: 5678, changePct: -0.86 }),
     TCS: makeEod({ symbol: 'TCS', close: 2474.9, changePct: -1 }),
+    INFY: makeEod({ symbol: 'INFY', close: 1850, changePct: 0.4 }),
     TMPV: makeEod({
       symbol: 'TMPV',
       bseCode: '500570',
@@ -78,15 +80,21 @@ test('buildResolvedQuoteMap enforces Live > EOD > None priority and resolves ali
   };
 
   const resolved = buildResolvedQuoteMap({
-    requestedSymbols: ['HAL', 'TCS', 'TATAMOTORS', 'UNKNOWNXYZ'],
+    requestedSymbols: ['HAL', 'TCS', 'INFY', 'TATAMOTORS', 'UNKNOWNXYZ'],
     liveQuotes: {
       HAL: { ltp: 5712.5, changePct: -0.25, exchange: 'NSE' },
+    },
+    marketQuotes: {
+      HAL: { ltp: 5690, changePct: -0.65, feedTime: '2026-12-25', exchange: 'NSE' },
+      INFY: { ltp: 1866.2, changePct: 0.88, feedTime: '2026-12-25', exchange: 'NSE' },
     },
     eodQuotes,
   });
 
   assert.equal(resolved.HAL.source, 'live');
   assert.equal(resolved.HAL.price, 5712.5);
+  assert.equal(resolved.INFY.source, 'market');
+  assert.equal(resolved.INFY.price, 1866.2);
   assert.equal(resolved.TCS.source, 'eod');
   assert.equal(resolved.TCS.price, 2474.9);
   assert.equal(resolved.TATAMOTORS.source, 'eod');
@@ -94,6 +102,17 @@ test('buildResolvedQuoteMap enforces Live > EOD > None priority and resolves ali
   assert.equal(resolved.TATAMOTORS.price, 249.75);
   assert.equal(resolved.UNKNOWNXYZ.source, 'none');
   assert.equal(resolved.UNKNOWNXYZ.price, 0);
+});
+
+test('overlayLiveScreenerStocks overlays live LTP and recalculates day change safely', () => {
+  const rows = [makeEod({ symbol: 'HAL', close: 5678, prevClose: 5727 })];
+  const overlaid = overlayLiveScreenerStocks(rows, {
+    HAL: { ltp: 5750, prevClose: 5727, changePct: 0.4, open: 5730, high: 5765, low: 5710 },
+  });
+  assert.equal(overlaid[0].close, 5750);
+  assert.equal(overlaid[0].change, 23);
+  assert.equal(overlaid[0].isLiveQuote, true);
+  assert.equal(rows[0].close, 5678);
 });
 
 test('applyQuotesToEvents updates CMP, dayChangePct, and re-anchors price targets without mutating input', () => {
@@ -139,10 +158,20 @@ test('applyQuotesToEvents updates CMP, dayChangePct, and re-anchors price target
   assert.equal(updated.scenarios?.[0].priceHigh, 2625);
 });
 
-test('formatQuoteBadge formats live, EOD, alias, and pending labels cleanly', () => {
+test('formatQuoteBadge formats live, market, EOD, alias, and pending labels cleanly', () => {
   assert.equal(
     formatQuoteBadge({ source: 'live', exchange: 'NSE', displaySymbol: 'HAL', resolvedSymbol: 'HAL' }),
     'Live · NSE'
+  );
+  assert.equal(
+    formatQuoteBadge({
+      source: 'market',
+      exchange: 'NSE',
+      tradeDate: '2026-12-25',
+      displaySymbol: 'HAL',
+      resolvedSymbol: 'HAL',
+    }),
+    'Market · NSE · 25 Dec'
   );
   assert.equal(
     formatQuoteBadge({
@@ -153,6 +182,17 @@ test('formatQuoteBadge formats live, EOD, alias, and pending labels cleanly', ()
       resolvedSymbol: 'TMPV',
     }),
     'NSE EOD · 24 Dec (TMPV)'
+  );
+  assert.equal(
+    formatQuoteBadge({
+      source: 'market',
+      provider: 'nse-live',
+      exchange: 'NSE',
+      tradeDate: '2026-12-25',
+      displaySymbol: 'HAL',
+      resolvedSymbol: 'HAL',
+    }),
+    'NSE Live · 25 Dec'
   );
   assert.equal(
     formatQuoteBadge({ source: 'none', displaySymbol: 'XYZ' }),

@@ -39,6 +39,7 @@ import {
   type ResolvedQuote,
 } from '../lib/quoteResolver';
 import type {
+  MarketBreadthData,
   NewsIntelligenceEvent,
   StockPredictionRecord,
   TimeZoneCode,
@@ -52,6 +53,7 @@ interface DashboardViewProps {
   watchlistSymbols: string[];
   resolvedQuotes?: Record<string, ResolvedQuote>;
   savedStocksMeta?: Record<string, SavedListedStockRecord>;
+  marketBreadth?: MarketBreadthData | null;
   quotesLoading?: boolean;
   quoteTradeDate?: string | null;
   smartApiConnected?: boolean;
@@ -69,6 +71,7 @@ export function DashboardView({
   watchlistSymbols,
   resolvedQuotes = {},
   savedStocksMeta = {},
+  marketBreadth = null,
   quotesLoading = false,
   quoteTradeDate = null,
   smartApiConnected = false,
@@ -90,18 +93,49 @@ export function DashboardView({
     .slice(0, 3);
   const withheld = events.filter((e) => e.expectedPctLow === null);
   const eventBySymbol = new Map(events.map((e) => [e.symbol.toUpperCase(), e]));
+  const hasMarketQuotes =
+    events.some((e) => e.quoteSource === 'market') ||
+    Object.values(resolvedQuotes).some((q) => q.source === 'market');
   const quoteSummaryLabel = smartApiConnected
-    ? 'Live · Angel One LTP'
+    ? 'Live · Angel One LTP (15s)'
+    : hasMarketQuotes
+    ? quoteTradeDate
+      ? `Market · NSE/BSE · ${formatShortTradeDate(quoteTradeDate)} (15s)`
+      : 'Market · NSE/BSE (15s)'
     : quoteTradeDate
     ? `NSE/BSE EOD · ${formatShortTradeDate(quoteTradeDate)}`
     : 'Loading exchange CMP...';
 
-  const totalBreadth =
-    DEMO_MARKET_BREADTH.advancing +
-    DEMO_MARKET_BREADTH.declining +
-    DEMO_MARKET_BREADTH.unchanged;
-  const advPct = (DEMO_MARKET_BREADTH.advancing / totalBreadth) * 100;
-  const decPct = (DEMO_MARKET_BREADTH.declining / totalBreadth) * 100;
+  const breadth: MarketBreadthData =
+    marketBreadth && marketBreadth.total > 0
+      ? marketBreadth
+      : {
+          advancing: DEMO_MARKET_BREADTH.advancing,
+          declining: DEMO_MARKET_BREADTH.declining,
+          unchanged: DEMO_MARKET_BREADTH.unchanged,
+          total:
+            DEMO_MARKET_BREADTH.advancing +
+            DEMO_MARKET_BREADTH.declining +
+            DEMO_MARKET_BREADTH.unchanged,
+          sentimentScore: DEMO_MARKET_BREADTH.sentimentScore,
+          sentimentLabel: DEMO_MARKET_BREADTH.sentimentLabel,
+          sourceLabel: 'Demo',
+          tradeDate: null,
+        };
+  const totalBreadth = Math.max(1, breadth.total);
+  const advPct = (breadth.advancing / totalBreadth) * 100;
+  const decPct = (breadth.declining / totalBreadth) * 100;
+
+  const sectorHeatmap = DEMO_SECTOR_HEATMAP.map((sec) => {
+    const q = resolvedQuotes[sec.leadingStock.toUpperCase()];
+    if (q && q.source !== 'none' && q.price > 0) {
+      return {
+        ...sec,
+        dayChangePct: q.changePct,
+      };
+    }
+    return sec;
+  });
 
   return (
     <div className="space-y-6">
@@ -169,38 +203,52 @@ export function DashboardView({
         <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#94A3B8] mb-2">
             <span>Market Sentiment</span>
-            <span>Demo</span>
+            <span className="font-mono text-[11px]">{breadth.sourceLabel}</span>
           </div>
           <div className="flex items-baseline justify-between gap-2 mb-3">
             <span className="font-display text-lg font-bold text-slate-900 dark:text-[#F8FAFC]">
-              {DEMO_MARKET_BREADTH.sentimentLabel}
+              {breadth.sentimentLabel}
             </span>
-            <span className="font-mono text-sm font-semibold tabular-nums text-emerald-600 dark:text-[#22C55E]">
-              {DEMO_MARKET_BREADTH.sentimentScore}/100
+            <span
+              className={`font-mono text-sm font-semibold tabular-nums ${
+                breadth.sentimentScore >= 55
+                  ? 'text-emerald-600 dark:text-[#22C55E]'
+                  : breadth.sentimentScore >= 45
+                  ? 'text-amber-600 dark:text-[#F59E0B]'
+                  : 'text-red-600 dark:text-[#EF4444]'
+              }`}
+            >
+              {breadth.sentimentScore}/100
             </span>
           </div>
           <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
             <div
-              className="h-full bg-[#22C55E] rounded-full"
-              style={{ width: `${DEMO_MARKET_BREADTH.sentimentScore}%` }}
+              className={`h-full rounded-full ${
+                breadth.sentimentScore >= 55
+                  ? 'bg-[#22C55E]'
+                  : breadth.sentimentScore >= 45
+                  ? 'bg-[#F59E0B]'
+                  : 'bg-[#EF4444]'
+              }`}
+              style={{ width: `${breadth.sentimentScore}%` }}
             />
           </div>
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#94A3B8] mb-2">
-            <span>NSE Market Breadth</span>
-            <span className="font-mono tabular-nums">{totalBreadth} stocks</span>
+            <span>NSE/BSE Market Breadth</span>
+            <span className="font-mono tabular-nums">{breadth.total.toLocaleString('en-IN')} stocks</span>
           </div>
           <div className="flex items-baseline gap-3 mb-3 font-mono text-sm tabular-nums">
             <span className="font-semibold text-emerald-600 dark:text-[#22C55E]">
-              {DEMO_MARKET_BREADTH.advancing} Adv
+              {breadth.advancing.toLocaleString('en-IN')} Adv
             </span>
             <span className="font-semibold text-red-600 dark:text-[#EF4444]">
-              {DEMO_MARKET_BREADTH.declining} Dec
+              {breadth.declining.toLocaleString('en-IN')} Dec
             </span>
             <span className="text-xs text-slate-500 dark:text-[#94A3B8]">
-              {DEMO_MARKET_BREADTH.unchanged} Flat
+              {breadth.unchanged.toLocaleString('en-IN')} Flat
             </span>
           </div>
           <div className="flex h-1.5 w-full rounded-full overflow-hidden bg-slate-200 dark:bg-slate-700">
@@ -212,7 +260,7 @@ export function DashboardView({
         <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#94A3B8] mb-2">
             <span>Institutional Flows</span>
-            <span>Provisional (Cr)</span>
+            <span>Illustrative (Cr)</span>
           </div>
           <div className="space-y-1.5 font-mono tabular-nums">
             <div className="flex items-center justify-between text-sm">
@@ -357,7 +405,7 @@ export function DashboardView({
               <span className="text-[11px] text-slate-500 dark:text-[#94A3B8]">Click to filter</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {DEMO_SECTOR_HEATMAP.map((sec) => {
+              {sectorHeatmap.map((sec) => {
                 const bgTone =
                   sec.impactScore >= 40
                     ? 'bg-emerald-500/12 dark:bg-[#22C55E]/15 border-emerald-500/30 hover:bg-emerald-500/20'
@@ -370,6 +418,10 @@ export function DashboardView({
                     : sec.impactScore <= -20
                     ? 'text-red-700 dark:text-[#EF4444]'
                     : 'text-slate-600 dark:text-[#94A3B8]';
+                const pctTone =
+                  sec.dayChangePct >= 0
+                    ? 'text-emerald-700 dark:text-[#22C55E]'
+                    : 'text-red-600 dark:text-[#EF4444]';
                 return (
                   <button
                     key={sec.sector}
@@ -384,7 +436,7 @@ export function DashboardView({
                       <span className={`text-xs font-bold ${numTone}`}>
                         {sec.impactScore > 0 ? `+${sec.impactScore}` : sec.impactScore}
                       </span>
-                      <span className="text-[11px] text-slate-600 dark:text-slate-400">
+                      <span className={`text-[11px] font-medium ${pctTone}`}>
                         {sec.dayChangePct >= 0 ? '+' : ''}
                         {sec.dayChangePct.toFixed(2)}%
                       </span>
@@ -402,7 +454,7 @@ export function DashboardView({
             </h3>
             <div className="h-44 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={DEMO_SECTOR_HEATMAP} layout="vertical" margin={{ left: 0, right: 12, top: 0, bottom: 0 }}>
+                <BarChart data={sectorHeatmap} layout="vertical" margin={{ left: 0, right: 12, top: 0, bottom: 0 }}>
                   <XAxis type="number" domain={[-100, 100]} hide />
                   <YAxis
                     type="category"
@@ -424,7 +476,7 @@ export function DashboardView({
                     }}
                   />
                   <Bar dataKey="impactScore" radius={[4, 4, 4, 4]}>
-                    {DEMO_SECTOR_HEATMAP.map((entry) => (
+                    {sectorHeatmap.map((entry) => (
                       <Cell
                         key={entry.sector}
                         fill={entry.impactScore >= 20 ? '#22C55E' : entry.impactScore <= -20 ? '#EF4444' : '#94A3B8'}
@@ -495,11 +547,14 @@ export function DashboardView({
                         className={`text-[10px] font-mono hidden sm:inline ${
                           ev.quoteSource === 'live'
                             ? 'text-emerald-600 dark:text-[#22C55E]'
+                            : ev.quoteSource === 'market'
+                            ? 'text-sky-600 dark:text-[#38BDF8]'
                             : 'text-slate-400 dark:text-[#64748B]'
                         }`}
                       >
                         {formatQuoteBadge({
                           source: ev.quoteSource,
+                          provider: ev.quoteProvider,
                           exchange: ev.quoteExchange,
                           tradeDate: ev.quoteDate,
                           resolvedSymbol: ev.resolvedSymbol,
@@ -545,11 +600,14 @@ export function DashboardView({
                         className={`text-[10px] font-mono hidden sm:inline truncate ${
                           ev.quoteSource === 'live'
                             ? 'text-emerald-600 dark:text-[#22C55E]'
+                            : ev.quoteSource === 'market'
+                            ? 'text-sky-600 dark:text-[#38BDF8]'
                             : 'text-slate-400 dark:text-[#64748B]'
                         }`}
                       >
                         {formatQuoteBadge({
                           source: ev.quoteSource,
+                          provider: ev.quoteProvider,
                           exchange: ev.quoteExchange,
                           tradeDate: ev.quoteDate,
                           resolvedSymbol: ev.resolvedSymbol,

@@ -1,3 +1,5 @@
+import type { MarketBreadthData } from '../types/market.ts';
+
 export type ExchangeCoverage = 'NSE' | 'BSE' | 'NSE+BSE';
 export type StockSegment = 'MAINBOARD' | 'SME' | 'OTHER';
 
@@ -159,6 +161,7 @@ export interface ScreenerStatus {
   fetchedAt: string | null;
   sourceNote: string;
   counts: ScreenerUniverseCounts;
+  breadth?: MarketBreadthData;
   availableSeries: string[];
   availableGroups: string[];
   nseError?: string;
@@ -643,6 +646,44 @@ export function computeUniverseCounts(stocks: ScreenerStock[]): ScreenerUniverse
     bseOnly,
     nseTotal: dualListed + nseOnly,
     bseTotal: dualListed + bseOnly,
+  };
+}
+
+export function computeUniverseBreadth(
+  stocks: ScreenerStock[],
+  tradeDate?: string | null
+): MarketBreadthData {
+  let advancing = 0;
+  let declining = 0;
+  let unchanged = 0;
+
+  for (const s of stocks) {
+    if (s.segment !== 'MAINBOARD' && s.segment !== 'SME') continue;
+    if (s.changePct > 0.05) advancing++;
+    else if (s.changePct < -0.05) declining++;
+    else unchanged++;
+  }
+
+  const total = advancing + declining + unchanged;
+  const activeTotal = advancing + declining;
+  const sentimentScore =
+    activeTotal > 0 ? Math.round((advancing / activeTotal) * 100) : 50;
+
+  let sentimentLabel = 'Balanced';
+  if (sentimentScore >= 65) sentimentLabel = 'Broadly Bullish';
+  else if (sentimentScore >= 54) sentimentLabel = 'Moderately Bullish';
+  else if (sentimentScore <= 35) sentimentLabel = 'Broadly Bearish';
+  else if (sentimentScore <= 46) sentimentLabel = 'Moderately Bearish';
+
+  return {
+    advancing,
+    declining,
+    unchanged,
+    total,
+    sentimentScore,
+    sentimentLabel,
+    sourceLabel: tradeDate ? `NSE/BSE EOD · ${tradeDate}` : 'NSE/BSE Universe',
+    tradeDate: tradeDate ?? null,
   };
 }
 

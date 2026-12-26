@@ -19,6 +19,7 @@ import {
   DEMO_INDICES,
   DEMO_NEWS_EVENTS,
   DEMO_PERFORMANCE_LEDGER,
+  DEMO_SECTOR_HEATMAP,
 } from './data/demoData';
 import { AssistantView } from './components/AssistantView';
 import { AuthButton } from './components/AuthButton';
@@ -55,7 +56,14 @@ import {
   type ResolvedQuote,
 } from './lib/quoteResolver';
 import type { ScreenerStock } from './lib/screenerEngine';
-import type { AlertRule, MarketIndex, NavView, TimeZoneCode, Watchlist } from './types/market';
+import type {
+  AlertRule,
+  MarketBreadthData,
+  MarketIndex,
+  NavView,
+  TimeZoneCode,
+  Watchlist,
+} from './types/market';
 
 const STORAGE_KEY_WATCHLISTS = 'stockintel_watchlists_v1';
 const STORAGE_KEY_ALERTS = 'stockintel_alerts_v1';
@@ -126,10 +134,13 @@ export default function App() {
   const [smartApiStatus, setSmartApiStatus] = useState<SmartApiStatus | null>(null);
   const [smartApiLoading, setSmartApiLoading] = useState(false);
   const [liveIndices, setLiveIndices] = useState<MarketIndex[] | null>(null);
+  const [marketIndices, setMarketIndices] = useState<MarketIndex[] | null>(null);
 
-  // Unified stock CMP feed (official NSE/BSE EOD baseline + live SmartAPI override)
+  // Unified stock CMP feed (SmartAPI live -> Real Market delayed -> NSE/BSE EOD close)
   const [eodQuotes, setEodQuotes] = useState<Record<string, ScreenerStock>>({});
+  const [marketStockQuotes, setMarketStockQuotes] = useState<Record<string, LiveSmartApiQuoteInput>>({});
   const [liveStockQuotes, setLiveStockQuotes] = useState<Record<string, LiveSmartApiQuoteInput>>({});
+  const [marketBreadth, setMarketBreadth] = useState<MarketBreadthData | null>(null);
   const [quoteTradeDate, setQuoteTradeDate] = useState<string | null>(null);
   const [quotesLoading, setQuotesLoading] = useState(false);
 
@@ -155,6 +166,32 @@ export default function App() {
       setSmartApiLoading(false);
     }
   }, [user]);
+
+  const fetchMarketIndices = useCallback(async () => {
+    try {
+      const resp = await fetch('/api/market/indices');
+      if (!resp.ok) return;
+      const data = (await resp.json()) as { indices?: MarketIndex[] };
+      if (data.indices && data.indices.length > 0) {
+        setMarketIndices(data.indices);
+      }
+    } catch {
+      // Retain prior real indices on transient network blip
+    }
+  }, []);
+
+  const fetchMarketBreadth = useCallback(async () => {
+    try {
+      const resp = await fetch('/api/screener/status');
+      if (!resp.ok) return;
+      const data = (await resp.json()) as { breadth?: MarketBreadthData };
+      if (data.breadth && data.breadth.total > 0) {
+        setMarketBreadth(data.breadth);
+      }
+    } catch {
+      // Retain last breadth on transient failure
+    }
+  }, []);
 
   const fetchLiveIndices = useCallback(async () => {
     if (!user) return;
@@ -182,13 +219,47 @@ export default function App() {
     void refreshSmartApiStatus();
   }, [authReady, refreshSmartApiStatus]);
 
+  // Real NSE + Global market indices every 15s when visible
+  useEffect(() => {
+    void fetchMarketIndices();
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchMarketIndices();
+      }
+    };
+    const timer = window.setInterval(tick, 15_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [fetchMarketIndices]);
+
+  // Official NSE/BSE market breadth from universe cache
+  useEffect(() => {
+    void fetchMarketBreadth();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void fetchMarketBreadth();
+      }
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [fetchMarketBreadth]);
+
   useEffect(() => {
     if (!user || !smartApiStatus?.connected) return;
     void fetchLiveIndices();
-    const timer = window.setInterval(() => {
-      void fetchLiveIndices();
-    }, 30_000);
-    return () => window.clearInterval(timer);
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchLiveIndices();
+      }
+    };
+    const timer = window.setInterval(tick, 15_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [user, smartApiStatus?.connected, fetchLiveIndices]);
 
   // Sync Tailwind v4 .dark class on <html>
@@ -408,7 +479,15 @@ export default function App() {
 
   const allTrackedSymbolsKey = useMemo(() => {
     const syms = new Set<string>();
-    for (const ev of DEMO_NEWS_EVENTS) syms.add(ev.symbol.toUpperCase());
+    for (const ev of DEMO_NEWS_EVENTS) {
+      syms.add(ev.symbol.toUpperCase());
+      for (const peer of ev.peers) {
+        if (peer.symbol) syms.add(peer.symbol.toUpperCase());
+      }
+    }
+    for (const sec of DEMO_SECTOR_HEATMAP) {
+      if (sec.leadingStock) syms.add(sec.leadingStock.toUpperCase());
+    }
     for (const s of allWatchlistSymbols) syms.add(s.toUpperCase());
     return Array.from(syms).sort().join(',');
   }, [allWatchlistSymbols]);
@@ -454,6 +533,38 @@ export default function App() {
     }
   }, [allTrackedSymbolsKey]);
 
+  const fetchMarketStockQuotes = useCallback(async () => {
+    const syms = allTrackedSymbolsKey ? allTrackedSymbolsKey.split(',').filter(Boolean) : [];
+    if (syms.length === 0) return;
+    const batches = buildQuoteSymbolBatches(syms, 30);
+    try {
+      const merged: Record<string, LiveSmartApiQuoteInput> = {};
+      await Promise.all(
+        batches.map(async (batch) => {
+          const resp = await fetch('/api/market/quotes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ symbols: batch }),
+          });
+          if (!resp.ok) return;
+          const json = (await resp.json()) as {
+            quotes?: Record<string, LiveSmartApiQuoteInput>;
+          };
+          if (json.quotes) {
+            for (const [key, val] of Object.entries(json.quotes)) {
+              merged[key.toUpperCase()] = val;
+            }
+          }
+        })
+      );
+      if (Object.keys(merged).length > 0) {
+        setMarketStockQuotes((prev) => ({ ...prev, ...merged }));
+      }
+    } catch {
+      // Retain prior real delayed quotes on transient network error
+    }
+  }, [allTrackedSymbolsKey]);
+
   const fetchLiveStockQuotes = useCallback(async () => {
     if (!user || !smartApiStatus?.connected) return;
     const syms = allTrackedSymbolsKey ? allTrackedSymbolsKey.split(',').filter(Boolean) : [];
@@ -494,13 +605,43 @@ export default function App() {
   const refreshAllQuotes = useCallback(async () => {
     await Promise.all([
       fetchEodQuotes(),
-      user && smartApiStatus?.connected ? fetchLiveStockQuotes() : Promise.resolve(),
+      fetchMarketStockQuotes(),
+      fetchMarketIndices(),
+      fetchMarketBreadth(),
+      user && smartApiStatus?.connected
+        ? Promise.all([fetchLiveStockQuotes(), fetchLiveIndices()])
+        : Promise.resolve(),
     ]);
-  }, [fetchEodQuotes, fetchLiveStockQuotes, user, smartApiStatus?.connected]);
+  }, [
+    fetchEodQuotes,
+    fetchMarketStockQuotes,
+    fetchMarketIndices,
+    fetchMarketBreadth,
+    fetchLiveStockQuotes,
+    fetchLiveIndices,
+    user,
+    smartApiStatus?.connected,
+  ]);
 
   useEffect(() => {
     void fetchEodQuotes();
   }, [fetchEodQuotes]);
+
+  // Auto-refresh real market stock quotes every 15s when visible
+  useEffect(() => {
+    void fetchMarketStockQuotes();
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchMarketStockQuotes();
+      }
+    };
+    const timer = window.setInterval(tick, 15_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [fetchMarketStockQuotes]);
 
   useEffect(() => {
     if (!user || !smartApiStatus?.connected) {
@@ -508,20 +649,35 @@ export default function App() {
       return;
     }
     void fetchLiveStockQuotes();
-    const timer = window.setInterval(() => {
-      void fetchLiveStockQuotes();
-    }, 30_000);
-    return () => window.clearInterval(timer);
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchLiveStockQuotes();
+      }
+    };
+    const timer = window.setInterval(tick, 15_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [user, smartApiStatus?.connected, fetchLiveStockQuotes]);
+
+  const displayedIndices = useMemo<MarketIndex[]>(() => {
+    const base = marketIndices && marketIndices.length > 0 ? marketIndices : DEMO_INDICES;
+    if (!liveIndices || liveIndices.length === 0) return base;
+    const liveMap = new Map(liveIndices.map((idx) => [idx.symbol.toUpperCase(), idx]));
+    return base.map((slot) => liveMap.get(slot.symbol.toUpperCase()) ?? slot);
+  }, [marketIndices, liveIndices]);
 
   const resolvedQuotes = useMemo<Record<string, ResolvedQuote>>(() => {
     const syms = allTrackedSymbolsKey ? allTrackedSymbolsKey.split(',').filter(Boolean) : [];
     return buildResolvedQuoteMap({
       requestedSymbols: syms,
       liveQuotes: liveStockQuotes,
+      marketQuotes: marketStockQuotes,
       eodQuotes,
     });
-  }, [allTrackedSymbolsKey, liveStockQuotes, eodQuotes]);
+  }, [allTrackedSymbolsKey, liveStockQuotes, marketStockQuotes, eodQuotes]);
 
   const liveEvents = useMemo(
     () => applyQuotesToEvents(DEMO_NEWS_EVENTS, resolvedQuotes),
@@ -839,8 +995,24 @@ export default function App() {
         </nav>
 
         <div className="p-4 border-t border-slate-200 dark:border-[#253249] text-[11px] text-slate-500 dark:text-[#94A3B8] space-y-1">
-          <p className="font-semibold text-amber-700 dark:text-[#F59E0B]">Demonstration Mode</p>
-          <p>Seeded market figures. AI research uses live web grounding.</p>
+          <p
+            className={`font-semibold ${
+              smartApiStatus?.connected
+                ? 'text-emerald-600 dark:text-[#22C55E]'
+                : 'text-sky-600 dark:text-[#38BDF8]'
+            }`}
+          >
+            {smartApiStatus?.connected
+              ? 'Angel One Live Feed'
+              : displayedIndices.some((i) => i.status === 'NSE Live')
+              ? 'NSE Live + Exchange EOD'
+              : 'Real Market + NSE/BSE EOD'}
+          </p>
+          <p>
+            {smartApiStatus?.connected
+              ? '15s live broker ticks + exchange archives. AI uses web grounding.'
+              : '15s NSE live / market refresh + NSE/BSE Bhavcopy close. AI uses web grounding.'}
+          </p>
         </div>
       </aside>
 
@@ -899,7 +1071,7 @@ export default function App() {
 
         {/* Scrollable Market Indices Strip */}
         <MarketTicker
-          indices={liveIndices ?? DEMO_INDICES}
+          indices={displayedIndices}
           isLive={Boolean(liveIndices && liveIndices.length > 0)}
           onConnectBroker={() => {
             setView('settings');
@@ -987,6 +1159,7 @@ export default function App() {
               watchlistSymbols={allWatchlistSymbols}
               resolvedQuotes={resolvedQuotes}
               savedStocksMeta={savedStocksMeta}
+              marketBreadth={marketBreadth}
               quotesLoading={quotesLoading}
               quoteTradeDate={quoteTradeDate}
               smartApiConnected={Boolean(smartApiStatus?.connected)}
@@ -1010,6 +1183,7 @@ export default function App() {
             <ScreenerView
               watchlistSymbols={allWatchlistSymbols}
               featuredEvents={liveEvents}
+              smartApiConnected={Boolean(smartApiStatus?.connected)}
               onToggleWatchlist={handleTogglePrimaryWatchlist}
               onAskAboutStock={(sym) => {
                 setAssistantSymbol(sym);
@@ -1061,6 +1235,7 @@ export default function App() {
               event={selectedEvent}
               allEvents={liveEvents}
               inWatchlist={allWatchlistSymbols.includes(selectedEvent.symbol)}
+              resolvedQuotes={resolvedQuotes}
               timeZone={timeZone}
               quotesLoading={quotesLoading}
               onRefreshQuotes={() => void refreshAllQuotes()}

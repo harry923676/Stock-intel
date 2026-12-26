@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   BookmarkCheck,
@@ -31,8 +31,8 @@ import {
   validateScenarioProbabilities,
 } from '../lib/quantEngine';
 import type { SavedStockInput } from '../lib/cloudStore';
-import { formatQuoteBadge } from '../lib/quoteResolver';
-import type { NewsIntelligenceEvent, TimeZoneCode } from '../types/market';
+import { formatQuoteBadge, type ResolvedQuote } from '../lib/quoteResolver';
+import type { NewsIntelligenceEvent, StockHistoryData, TimeZoneCode } from '../types/market';
 import { ImpactMeter } from './ImpactMeter';
 import { PriceChart } from './PriceChart';
 import { DirectionLabel, VerificationLabel } from './ui/Helpers';
@@ -66,6 +66,7 @@ interface StockAnalysisViewProps {
   event: NewsIntelligenceEvent;
   allEvents: NewsIntelligenceEvent[];
   inWatchlist: boolean;
+  resolvedQuotes?: Record<string, ResolvedQuote>;
   timeZone: TimeZoneCode;
   quotesLoading?: boolean;
   onRefreshQuotes?: () => void;
@@ -79,6 +80,7 @@ export function StockAnalysisView({
   event,
   allEvents,
   inWatchlist,
+  resolvedQuotes = {},
   timeZone,
   quotesLoading = false,
   onRefreshQuotes,
@@ -91,16 +93,64 @@ export function StockAnalysisView({
   const [finPeriod, setFinPeriod] = useState<'annual' | 'quarterly'>('annual');
   const [showSMA, setShowSMA] = useState(true);
   const [showEMA, setShowEMA] = useState(true);
+  const [historyData, setHistoryData] = useState<StockHistoryData | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const evDate = event.firstDisclosureAt.slice(0, 10);
+      const url = `/api/market/history/${encodeURIComponent(event.symbol)}?eventDate=${encodeURIComponent(
+        evDate
+      )}&eventLabel=${encodeURIComponent(event.category)}`;
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        setHistoryData(null);
+        return;
+      }
+      const json = (await resp.json()) as { history?: StockHistoryData };
+      if (json.history && json.history.candles.length >= 5) {
+        setHistoryData(json.history);
+      } else {
+        setHistoryData(null);
+      }
+    } catch {
+      setHistoryData(null);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [event.symbol, event.firstDisclosureAt, event.category]);
+
+  useEffect(() => {
+    setHistoryData(null);
+    void loadHistory();
+  }, [loadHistory]);
 
   const gate = canPublishForecast(event);
   const scenarioCheck = event.scenarios ? validateScenarioProbabilities(event.scenarios) : null;
   const maxAbs = Math.max(Math.abs(event.expectedPctLow ?? 0), Math.abs(event.expectedPctHigh ?? 0));
   const severity = gate.allowed && event.expectedPctLow !== null ? classifyAbsoluteSeverity(maxAbs) : 'Withheld';
 
+  const activeWeek52High = historyData?.week52High ?? event.week52High;
+  const activeWeek52Low = historyData?.week52Low ?? event.week52Low;
+  const hasReal52W = Boolean(historyData?.week52High && historyData?.week52Low);
+
   const range52Pos =
-    event.week52High > event.week52Low
-      ? Math.max(0, Math.min(100, ((event.currentPrice - event.week52Low) / (event.week52High - event.week52Low)) * 100))
+    activeWeek52High > activeWeek52Low
+      ? Math.max(0, Math.min(100, ((event.currentPrice - activeWeek52Low) / (activeWeek52High - activeWeek52Low)) * 100))
       : 50;
+
+  const activeCandles =
+    historyData && historyData.candles.length >= 5 ? historyData.candles : event.priceHistory;
+  const hasRealHistory = Boolean(historyData && historyData.candles.length >= 5);
+  const activeEma9 = historyData?.ema9 ?? event.technicals.ema9;
+  const activeEma20 = historyData?.ema20 ?? event.technicals.ema20;
+  const activeSma20 = historyData?.sma20 ?? event.technicals.sma20;
+  const activeRsi14 = historyData?.rsi14 ?? event.technicals.rsi14;
+  const activeAtr14 = historyData?.atr14 ?? event.technicals.atr14;
+  const activeSupport = historyData?.immediateSupport ?? event.technicals.immediateSupport;
+  const activeResistance = historyData?.immediateResistance ?? event.technicals.immediateResistance;
+  const activeRelVol = historyData?.relativeVolume ?? event.technicals.relativeVolume;
 
   const shareholdingData = [
     { name: 'Promoter', value: event.shareholding.promoter, color: '#3B82F6' },
@@ -223,12 +273,15 @@ export function StockAnalysisView({
               {onRefreshQuotes && (
                 <button
                   type="button"
-                  onClick={onRefreshQuotes}
-                  disabled={quotesLoading}
+                  onClick={() => {
+                    onRefreshQuotes();
+                    void loadHistory();
+                  }}
+                  disabled={quotesLoading || historyLoading}
                   aria-label={`Refresh CMP for ${event.symbol}`}
                   className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-[#253249] text-slate-500 dark:text-[#94A3B8] hover:border-[#3B82F6] hover:text-[#3B82F6] disabled:opacity-50 cursor-pointer no-print"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${quotesLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <RefreshCw className={`w-3.5 h-3.5 ${quotesLoading || historyLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -248,6 +301,8 @@ export function StockAnalysisView({
               className={`text-[11px] font-sans ${
                 event.quoteSource === 'live'
                   ? 'text-emerald-600 dark:text-[#22C55E] font-medium'
+                  : event.quoteSource === 'market'
+                  ? 'text-sky-600 dark:text-[#38BDF8] font-medium'
                   : event.quoteSource === 'eod'
                   ? 'text-slate-500 dark:text-[#94A3B8]'
                   : 'text-amber-700 dark:text-[#F59E0B]'
@@ -255,6 +310,7 @@ export function StockAnalysisView({
             >
               {formatQuoteBadge({
                 source: event.quoteSource ?? 'none',
+                provider: event.quoteProvider,
                 exchange: event.quoteExchange,
                 tradeDate: event.quoteDate,
                 resolvedSymbol: event.resolvedSymbol,
@@ -408,8 +464,11 @@ export function StockAnalysisView({
                 </div>
                 <div className="pt-3 border-t border-slate-200 dark:border-[#253249]">
                   <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-500 dark:text-[#94A3B8] mb-1">
-                    <span>52W Low ₹{event.week52Low}</span>
-                    <span>52W High ₹{event.week52High}</span>
+                    <span>52W Low ₹{activeWeek52Low.toLocaleString('en-IN')}</span>
+                    <span>
+                      52W High ₹{activeWeek52High.toLocaleString('en-IN')}
+                      {hasReal52W ? ' · Exchange' : ''}
+                    </span>
                   </div>
                   <div className="relative h-2 rounded-full bg-slate-200 dark:bg-slate-800">
                     <div
@@ -570,7 +629,13 @@ export function StockAnalysisView({
                   <h2 className="font-display text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
                     Price Action &amp; Technical Overlay ({event.technicals.classification})
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-0.5">{event.technicals.summary}</p>
+                  <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-0.5">
+                    {hasRealHistory
+                      ? `Real 3M Daily OHLC (${activeCandles.length} sessions · EMA 9: ₹${activeEma9} · SMA 20: ₹${activeSma20})`
+                      : historyLoading
+                      ? 'Loading historical exchange OHLC...'
+                      : event.technicals.summary}
+                  </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -594,26 +659,26 @@ export function StockAnalysisView({
                 </div>
               </div>
               <PriceChart
-                candles={event.priceHistory}
+                candles={activeCandles}
                 showEMA={showEMA}
                 showSMA={showSMA}
-                supportLevel={event.technicals.immediateSupport}
-                resistanceLevel={event.technicals.immediateResistance}
+                supportLevel={activeSupport}
+                resistanceLevel={activeResistance}
               />
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {[
-                { label: 'RSI (14)', value: event.technicals.rsi14.toFixed(1) },
+                { label: 'RSI (14)', value: activeRsi14.toFixed(1) },
                 { label: 'MACD / Signal', value: `${event.technicals.macd} / ${event.technicals.macdSignal}` },
                 { label: 'ADX (14)', value: event.technicals.adx14.toFixed(1) },
                 { label: 'Supertrend', value: event.technicals.supertrend },
-                { label: 'EMA 20 / 50 / 200', value: `${event.technicals.ema20} / ${event.technicals.ema50} / ${event.technicals.ema200}` },
-                { label: 'ATR (14)', value: `₹${event.technicals.atr14}` },
-                { label: 'Bollinger Range', value: `${event.technicals.bollingerLower}–${event.technicals.bollingerUpper}` },
+                { label: 'EMA 9 / 20 / SMA 20', value: `${activeEma9} / ${activeEma20} / ${activeSma20}` },
+                { label: 'ATR (14)', value: `₹${activeAtr14}` },
+                { label: '20D Support / Res', value: `₹${activeSupport} / ₹${activeResistance}` },
                 { label: 'VWAP', value: `₹${event.technicals.vwap}` },
                 { label: 'Delivery %', value: `${event.technicals.deliveryPct}%` },
-                { label: 'Relative Volume', value: `${event.technicals.relativeVolume}x` },
+                { label: 'Relative Volume', value: `${activeRelVol}x` },
                 { label: 'Put-Call Ratio', value: event.technicals.pcr.toFixed(2) },
                 { label: 'OI Positioning', value: event.technicals.oiBuildup },
               ].map((m) => (
@@ -735,20 +800,30 @@ export function StockAnalysisView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-[#253249] font-mono tabular-nums">
-                  {event.peers.map((p) => (
-                    <tr key={p.symbol}>
-                      <td className="py-2.5 px-4 font-sans font-medium text-slate-900 dark:text-[#F8FAFC]">
-                        <span className="font-mono font-bold mr-2">{p.symbol}</span>
-                        {p.name}
-                      </td>
-                      <td className="py-2.5 px-4 text-right text-slate-700 dark:text-slate-300">{p.marketCapCr.toLocaleString('en-IN')}</td>
-                      <td className="py-2.5 px-4 text-right text-slate-700 dark:text-slate-300">{p.pe > 0 ? `${p.pe}x` : 'N/A'}</td>
-                      <td className="py-2.5 px-4 text-right text-slate-700 dark:text-slate-300">{p.roe}%</td>
-                      <td className={`py-2.5 px-4 text-right ${p.dayChangePct >= 0 ? 'text-emerald-600 dark:text-[#22C55E]' : 'text-red-600 dark:text-[#EF4444]'}`}>
-                        {p.dayChangePct >= 0 ? '+' : ''}{p.dayChangePct.toFixed(2)}%
-                      </td>
-                    </tr>
-                  ))}
+                  {event.peers.map((p) => {
+                    const pq = resolvedQuotes[p.symbol.toUpperCase()];
+                    const peerPct =
+                      pq && pq.source !== 'none' && pq.price > 0 ? pq.changePct : p.dayChangePct;
+                    return (
+                      <tr key={p.symbol}>
+                        <td className="py-2.5 px-4 font-sans font-medium text-slate-900 dark:text-[#F8FAFC]">
+                          <span className="font-mono font-bold mr-2">{p.symbol}</span>
+                          {p.name}
+                          {pq && pq.source !== 'none' && pq.price > 0 && (
+                            <span className="ml-2 font-mono text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                              ({formatINR(pq.price)})
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 text-right text-slate-700 dark:text-slate-300">{p.marketCapCr.toLocaleString('en-IN')}</td>
+                        <td className="py-2.5 px-4 text-right text-slate-700 dark:text-slate-300">{p.pe > 0 ? `${p.pe}x` : 'N/A'}</td>
+                        <td className="py-2.5 px-4 text-right text-slate-700 dark:text-slate-300">{p.roe}%</td>
+                        <td className={`py-2.5 px-4 text-right ${peerPct >= 0 ? 'text-emerald-600 dark:text-[#22C55E]' : 'text-red-600 dark:text-[#EF4444]'}`}>
+                          {peerPct >= 0 ? '+' : ''}{peerPct.toFixed(2)}%
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -991,7 +1066,7 @@ export function StockAnalysisView({
             </h2>
             {event.predictionHistory.length === 0 ? (
               <p className="text-sm text-slate-500 dark:text-[#94A3B8]">
-                No previously evaluated predictions recorded in this demo seed for {event.symbol}.
+                No previously evaluated predictions recorded yet for {event.symbol}.
               </p>
             ) : (
               <div className="divide-y divide-slate-200 dark:divide-[#253249]">

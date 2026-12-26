@@ -26,11 +26,17 @@ import type {
   ScreenerTrendFilter,
 } from '../lib/screenerEngine';
 import type { SavedStockInput } from '../lib/cloudStore';
+import { useAuth } from '../contexts/AuthContext';
+import {
+  overlayLiveScreenerStocks,
+  type LiveSmartApiQuoteInput,
+} from '../lib/quoteResolver';
 import type { NewsIntelligenceEvent } from '../types/market';
 
 interface ScreenerViewProps {
   watchlistSymbols: string[];
   featuredEvents: NewsIntelligenceEvent[];
+  smartApiConnected?: boolean;
   onToggleWatchlist: (symbol: string, metadata?: SavedStockInput) => void;
   onAskAboutStock: (symbol: string) => void;
   onOpenOptionChain?: (symbol: string) => void;
@@ -181,16 +187,19 @@ function buildSearchParams(f: FilterState, searchOverride?: string): URLSearchPa
 export function ScreenerView({
   watchlistSymbols,
   featuredEvents,
+  smartApiConnected = false,
   onToggleWatchlist,
   onAskAboutStock,
   onOpenOptionChain,
   onSelectFeaturedEvent,
 }: ScreenerViewProps) {
+  const { user } = useAuth();
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [activePreset, setActivePreset] = useState('all');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [data, setData] = useState<ScreenerResponse | null>(null);
+  const [liveOverlay, setLiveOverlay] = useState<Record<string, LiveSmartApiQuoteInput>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -270,6 +279,57 @@ export function ScreenerView({
     void fetchStocks(false);
     return () => abortRef.current?.abort();
   }, [fetchStocks]);
+
+  const visibleSymbolsKey = useMemo(() => {
+    if (!data?.items?.length) return '';
+    return data.items
+      .slice(0, 50)
+      .map((s) => s.symbol.toUpperCase())
+      .join(',');
+  }, [data?.items]);
+
+  const fetchVisibleLiveQuotes = useCallback(async () => {
+    if (!smartApiConnected || !user || !visibleSymbolsKey) return;
+    const syms = visibleSymbolsKey.split(',').filter(Boolean).slice(0, 50);
+    if (syms.length === 0) return;
+    try {
+      const token = await user.getIdToken();
+      const resp = await fetch('/api/smartapi/quotes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ symbols: syms }),
+      });
+      if (!resp.ok) return;
+      const json = (await resp.json()) as { quotes?: Record<string, LiveSmartApiQuoteInput> };
+      if (json.quotes) {
+        setLiveOverlay((prev) => ({ ...prev, ...json.quotes }));
+      }
+    } catch {
+      // Retain EOD prices cleanly on transient error
+    }
+  }, [smartApiConnected, user, visibleSymbolsKey]);
+
+  useEffect(() => {
+    if (!smartApiConnected || !user || !visibleSymbolsKey) {
+      setLiveOverlay({});
+      return;
+    }
+    void fetchVisibleLiveQuotes();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void fetchVisibleLiveQuotes();
+      }
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [smartApiConnected, user, visibleSymbolsKey, fetchVisibleLiveQuotes]);
+
+  const displayItems = useMemo(
+    () => (data?.items ? overlayLiveScreenerStocks(data.items, liveOverlay) : []),
+    [data?.items, liveOverlay]
+  );
 
   const updateFilter = <K extends keyof FilterState>(key: K, value: FilterState[K]) => {
     setActivePreset('');
@@ -368,6 +428,11 @@ export function ScreenerView({
                     {status.bseDate ?? 'N/A'}
                   </span>
                 </span>
+                {smartApiConnected && (
+                  <span className="ml-2 font-mono text-emerald-600 dark:text-[#22C55E] font-medium whitespace-nowrap">
+                    · Live SmartAPI 15s overlay
+                  </span>
+                )}
               </>
             ) : (
               'Loading official NSE equity master, bhavdata, and BSE UDiFF bhavcopy...'
@@ -859,7 +924,7 @@ export function ScreenerView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#253249] text-sm">
-                {data.items.map((s) => {
+                {displayItems.map((s) => {
                   const saved = watchlistSymbols.includes(s.symbol);
                   const pos = s.changePct > 0;
                   const neg = s.changePct < 0;
@@ -991,9 +1056,9 @@ export function ScreenerView({
       )}
 
       {/* Mobile Touch-Friendly Card Feed */}
-      {data && data.items.length > 0 && (
+      {displayItems.length > 0 && (
         <div className="md:hidden space-y-2.5">
-          {data.items.map((s) => {
+          {displayItems.map((s) => {
             const saved = watchlistSymbols.includes(s.symbol);
             const pos = s.changePct > 0;
             const neg = s.changePct < 0;

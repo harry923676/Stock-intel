@@ -125,6 +125,7 @@ export function OptionChainView({
   const [density, setDensity] = useState<'compact' | 'greeks'>('compact');
   const [mobileSide, setMobileSide] = useState<'both' | 'calls' | 'puts'>('both');
   const [selectedStrike, setSelectedStrike] = useState<number | null>(null);
+  const [autoRefresh, setAutoRefresh] = useState(true);
 
   // Sync incoming symbol changes from Screener quick-link
   useEffect(() => {
@@ -164,12 +165,16 @@ export function OptionChainView({
   }, []);
 
   const loadChain = useCallback(
-    async (targetSymbol: string, targetExpiry: string, forceRefresh = false) => {
-      if (forceRefresh) setRefreshing(true);
-      else setLoading(true);
-      setError(null);
-      setNonFoInfo(null);
-      setLiveStatusNote(null);
+    async (targetSymbol: string, targetExpiry: string, forceRefresh = false, silent = false) => {
+      if (!silent) {
+        if (forceRefresh) setRefreshing(true);
+        else setLoading(true);
+      }
+      if (!silent) {
+        setError(null);
+        setNonFoInfo(null);
+        setLiveStatusNote(null);
+      }
 
       try {
         const params = new URLSearchParams({ symbol: targetSymbol });
@@ -242,18 +247,43 @@ export function OptionChainView({
           }
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to reach option chain API.');
+        if (!silent) {
+          setError(err instanceof Error ? err.message : 'Unable to reach option chain API.');
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!silent) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [smartApiConnected, user]
   );
 
   useEffect(() => {
-    void loadChain(symbol, expiry, false);
+    void loadChain(symbol, expiry, false, false);
   }, [symbol, expiry, loadChain]);
+
+  // Auto-refresh option chain & spot every 15 seconds while open and tab visible
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        void loadChain(symbol, expiry, false, true);
+      }
+    };
+    const timer = window.setInterval(tick, 15_000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void loadChain(symbol, expiry, false, true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [autoRefresh, symbol, expiry, loadChain]);
 
   const handleSelectSymbol = (nextSym: string) => {
     const clean = nextSym.trim().toUpperCase();
@@ -378,8 +408,24 @@ export function OptionChainView({
             )}
             <button
               type="button"
+              onClick={() => setAutoRefresh((v) => !v)}
+              aria-pressed={autoRefresh}
+              className={`min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border whitespace-nowrap cursor-pointer ${
+                autoRefresh
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-[#22C55E]'
+                  : 'border-slate-200 dark:border-[#253249] text-slate-500 dark:text-[#94A3B8]'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${autoRefresh ? 'bg-emerald-500' : 'bg-slate-400'}`}
+                aria-hidden="true"
+              />
+              <span>Auto · 15s</span>
+            </button>
+            <button
+              type="button"
               disabled={refreshing || loading}
-              onClick={() => void loadChain(symbol, expiry, true)}
+              onClick={() => void loadChain(symbol, expiry, true, false)}
               className="min-h-[40px] px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] text-slate-800 dark:text-[#F8FAFC] hover:border-[#3B82F6] disabled:opacity-50 whitespace-nowrap cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
@@ -1136,7 +1182,14 @@ export function OptionChainView({
                           {ce?.ivPct !== null && ce?.ivPct !== undefined ? `${ce.ivPct.toFixed(1)}` : '—'}
                         </td>
                         <td className={`px-2 text-right font-semibold ${callItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-slate-900 dark:text-[#F8FAFC]`}>
-                          {ce ? fmtInr(ce.ltp, 2) : '—'}
+                          {ce ? (
+                            <span title={ce.priceSource === 'settlement' ? 'Zero volume: NSE official settlement mark' : undefined}>
+                              {fmtInr(ce.ltp, 2)}
+                              {ce.priceSource === 'settlement' && (
+                                <span className="ml-0.5 text-[9px] font-sans font-normal text-amber-600 dark:text-[#F59E0B]">*</span>
+                              )}
+                            </span>
+                          ) : '—'}
                         </td>
 
                         <td className="px-3 text-center bg-slate-100/80 dark:bg-[#1E293B]/80 font-bold text-slate-900 dark:text-[#F8FAFC] whitespace-nowrap">
@@ -1156,7 +1209,14 @@ export function OptionChainView({
                         </td>
 
                         <td className={`px-2 text-left font-semibold ${putItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-slate-900 dark:text-[#F8FAFC]`}>
-                          {pe ? fmtInr(pe.ltp, 2) : '—'}
+                          {pe ? (
+                            <span title={pe.priceSource === 'settlement' ? 'Zero volume: NSE official settlement mark' : undefined}>
+                              {fmtInr(pe.ltp, 2)}
+                              {pe.priceSource === 'settlement' && (
+                                <span className="ml-0.5 text-[9px] font-sans font-normal text-amber-600 dark:text-[#F59E0B]">*</span>
+                              )}
+                            </span>
+                          ) : '—'}
                         </td>
                         <td className={`px-2 text-left ${putItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-slate-600 dark:text-slate-400`}>
                           {pe?.ivPct !== null && pe?.ivPct !== undefined ? `${pe.ivPct.toFixed(1)}` : '—'}
@@ -1455,7 +1515,14 @@ function LegBreakdown({ title, leg }: { title: string; leg: OptionLeg | null }) 
       </div>
       <div className="space-y-1 font-mono tabular-nums text-[11px] divide-y divide-slate-100 dark:divide-[#253249]/60">
         {[
-          ['LTP / Chg', `₹${fmtInr(leg.ltp)} (${leg.changePct >= 0 ? '+' : ''}${leg.changePct.toFixed(1)}%)`],
+          [
+            leg.priceSource === 'settlement'
+              ? 'Price (NSE Sttl Mark)'
+              : leg.priceSource === 'live'
+              ? 'LTP (Live)'
+              : 'LTP / Chg',
+            `₹${fmtInr(leg.ltp)} (${leg.changePct >= 0 ? '+' : ''}${leg.changePct.toFixed(1)}%)`,
+          ],
           ['Breakeven', `₹${fmtInr(leg.breakeven)} (${leg.requiredMovePct >= 0 ? '+' : ''}${leg.requiredMovePct.toFixed(2)}%)`],
           ['Intrinsic / Time', `₹${fmtInr(leg.intrinsicValue)} / ₹${fmtInr(leg.timeValue)}`],
           ['OI / Chg OI', `${fmtCompact(leg.oi)} / ${leg.oiChange >= 0 ? '+' : ''}${fmtCompact(leg.oiChange)}`],

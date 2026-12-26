@@ -8,6 +8,11 @@ interface MarketTickerProps {
 }
 
 export function MarketTicker({ indices, isLive = false, onConnectBroker }: MarketTickerProps) {
+  const hasNseLive = !isLive && indices.some((i) => i.status === 'NSE Live');
+  const hasRealNonLiveFeed =
+    !isLive &&
+    (hasNseLive || indices.some((i) => i.status === 'NSE EOD' || i.status === 'Delayed' || i.status === 'Market'));
+
   return (
     <section
       aria-label="Market indices strip"
@@ -20,6 +25,28 @@ export function MarketTicker({ indices, isLive = false, onConnectBroker }: Marke
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
               Angel One Live
             </span>
+          ) : hasRealNonLiveFeed ? (
+            onConnectBroker ? (
+              <button
+                type="button"
+                onClick={onConnectBroker}
+                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-sky-600 dark:text-[#38BDF8] hover:underline whitespace-nowrap cursor-pointer"
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${hasNseLive ? 'bg-emerald-500' : 'bg-sky-500'}`}
+                  aria-hidden="true"
+                />
+                {hasNseLive ? 'NSE Live · Connect Broker' : 'NSE/Global Market · Connect Live'}
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-sky-600 dark:text-[#38BDF8] whitespace-nowrap">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${hasNseLive ? 'bg-emerald-500' : 'bg-sky-500'}`}
+                  aria-hidden="true"
+                />
+                {hasNseLive ? 'NSE Live' : 'NSE/Global Market'}
+              </span>
+            )
           ) : onConnectBroker ? (
             <button
               type="button"

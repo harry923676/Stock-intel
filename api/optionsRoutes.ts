@@ -5,10 +5,13 @@ import { resolveQuerySymbol } from '../src/lib/quoteResolver.ts';
 import {
   buildFoSymbolCatalog,
   buildOptionChainSnapshot,
+  formatExpiryShort,
   parseNseFoUdiffCsv,
   type OptionSymbolInfo,
   type RawFoRow,
 } from '../src/lib/optionChainEngine.ts';
+import { fetchBestMarketQuoteForSymbol } from './marketRoutes.ts';
+import { fetchNseLiveOptionChain } from './nseLiveClient.ts';
 
 // Strictly bounded archive sizes to guard against malformed or oversized zip payloads.
 const MAX_ZIP_BYTES = 15 * 1024 * 1024;
@@ -176,10 +179,49 @@ optionsRouter.get('/chain', async (req: Request, res: Response) => {
     }
 
     const resolved = cache.catalogMap.has(rawSym) ? rawSym : resolveQuerySymbol(rawSym);
+    const catalogMeta = cache.catalogMap.get(resolved);
+    const targetExpiry =
+      expiry && catalogMeta?.expiries.includes(expiry)
+        ? expiry
+        : catalogMeta?.expiries[0] ?? expiry;
+
+    const [bestSpot, nseLiveChain] = await Promise.all([
+      fetchBestMarketQuoteForSymbol(resolved).catch(() => null),
+      targetExpiry && catalogMeta
+        ? fetchNseLiveOptionChain({
+            symbol: resolved,
+            instrumentType: catalogMeta.instrumentType,
+            expiryIso: targetExpiry,
+            lotSize: catalogMeta.lotSize,
+          }).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+
+    const liveSpotPrice =
+      nseLiveChain && nseLiveChain.spotPrice > 0
+        ? nseLiveChain.spotPrice
+        : bestSpot && bestSpot.ltp > 0 && (!bestSpot.feedTime || bestSpot.feedTime >= cache.tradeDate)
+        ? bestSpot.ltp
+        : undefined;
+
+    const hasNseOverlay = Boolean(nseLiveChain && nseLiveChain.overlay.length > 0);
+    const effectiveTradeDate = nseLiveChain?.tradeDate || bestSpot?.feedTime || cache.tradeDate;
+
+    const sourceLabel = hasNseOverlay
+      ? `NSE Live · ${formatExpiryShort(effectiveTradeDate)}`
+      : bestSpot && bestSpot.provider === 'nse-live'
+      ? `NSE Live Spot (${formatExpiryShort(effectiveTradeDate)}) · F&O`
+      : bestSpot && bestSpot.feedTime && bestSpot.feedTime > cache.tradeDate
+      ? `Market Spot (${formatExpiryShort(bestSpot.feedTime)}) · NSE F&O`
+      : undefined;
+
     const snapshot = buildOptionChainSnapshot({
       allRows: cache.rows,
       symbol: resolved,
-      expiryDate: expiry,
+      expiryDate: targetExpiry,
+      liveSpotPrice,
+      liveOverlay: hasNseOverlay ? nseLiveChain!.overlay : undefined,
+      sourceLabel,
     });
 
     if (!snapshot) {

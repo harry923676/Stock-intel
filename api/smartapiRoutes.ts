@@ -1,34 +1,41 @@
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
 import {
   buildEquityTokenMap,
+  chunkExchangeTokens,
+  classifySmartApiFailure,
   formatRemainingDuration,
+  isPublicIpAddress,
   isSessionActive,
   isSmartApiAuthError,
   mapRawIndicesToMarketIndices,
+  maskRelayHost,
   maskSecret,
   normalizeSmartApiQuote,
+  parseAndValidateRelayUrl,
   parseTotpInput,
   SMARTAPI_INDICES,
   SMARTAPI_SESSION_TTL_MS,
   type NormalizedSmartApiQuote,
   type ScripMasterEntry,
+  type SmartApiDiagnosticCode,
   type SmartApiRawQuote,
 } from '../src/lib/smartApiEngine.ts';
 
 import { formatExpiryDdMmmYyyy, type LiveOptionOverlayItem, type OptionType } from '../src/lib/optionChainEngine.ts';
 
-// Strictly hardcoded Angel One official endpoints (prevents SSRF).
+// Strictly hardcoded Angel One official endpoints (default direct targets).
 const ANGEL_BASE = 'https://apiconnect.angelone.in';
-const ANGEL_LOGIN_URL = `${ANGEL_BASE}/rest/auth/angelbroking/user/v1/loginByPassword`;
-const ANGEL_REFRESH_URL = `${ANGEL_BASE}/rest/auth/angelbroking/jwt/v1/generateTokens`;
-const ANGEL_QUOTE_URL = `${ANGEL_BASE}/rest/secure/angelbroking/market/v1/quote/`;
-const ANGEL_OPTION_GREEK_URL = `${ANGEL_BASE}/rest/secure/angelbroking/marketData/v1/optionGreek`;
-const ANGEL_SCRIP_MASTER_URL =
-  'https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json';
+const ANGEL_LOGIN_PATH = '/rest/auth/angelbroking/user/v1/loginByPassword';
+const ANGEL_REFRESH_PATH = '/rest/auth/angelbroking/jwt/v1/generateTokens';
+const ANGEL_QUOTE_PATH = '/rest/secure/angelbroking/market/v1/quote/';
+const ANGEL_OPTION_GREEK_PATH = '/rest/secure/angelbroking/marketData/v1/optionGreek';
+const ANGEL_SCRIP_MASTER_PATH = '/OpenAPI_File/files/OpenAPIScripMaster.json';
+const ANGEL_SCRIP_MASTER_URL = `https://margincalculator.angelbroking.com${ANGEL_SCRIP_MASTER_PATH}`;
 
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
@@ -93,6 +100,7 @@ interface StoredCreds {
   apiKey: string;
   clientCode: string;
   mpin: string;
+  relayUrl?: string;
 }
 
 interface StoredSession {
@@ -284,9 +292,6 @@ async function saveVaultToFirestore(
     if (!resp.ok) {
       console.warn(`[smartapi] Vault save failed with HTTP ${resp.status}`);
     }
-    if (!resp.ok) {
-      console.warn(`[smartapi] Vault save failed with HTTP ${resp.status}`);
-    }
     return resp.ok;
   } catch {
     return false;
@@ -304,9 +309,6 @@ async function deleteVaultFromFirestore(user: VerifiedFirebaseUser): Promise<boo
     if (!resp.ok && resp.status !== 404) {
       console.warn(`[smartapi] Vault delete failed with HTTP ${resp.status}`);
     }
-    if (!resp.ok && resp.status !== 404) {
-      console.warn(`[smartapi] Vault delete failed with HTTP ${resp.status}`);
-    }
     return resp.ok || resp.status === 404;
   } catch {
     return false;
@@ -317,8 +319,105 @@ function getEnvCreds(): StoredCreds | null {
   const apiKey = process.env.SMARTAPI_API_KEY?.trim();
   const clientCode = process.env.SMARTAPI_CLIENT_CODE?.trim();
   const mpin = process.env.SMARTAPI_MPIN?.trim();
-  if (apiKey && clientCode && mpin) return { apiKey, clientCode, mpin };
+  const envRelay = process.env.SMARTAPI_RELAY_URL?.trim();
+  if (apiKey && clientCode && mpin) {
+    return { apiKey, clientCode, mpin, ...(envRelay ? { relayUrl: envRelay } : {}) };
+  }
   return null;
+}
+
+interface ResolvedAngelEndpoints {
+  isRelay: boolean;
+  relaySource: 'user' | 'env' | 'direct';
+  baseUrl: string;
+  targetHost: string;
+  loginUrl: string;
+  refreshUrl: string;
+  quoteUrl: string;
+  optionGreekUrl: string;
+  scripMasterUrls: string[];
+}
+
+async function resolveEffectiveAngelEndpoints(
+  userRelayUrl?: string
+): Promise<
+  | { ok: true; endpoints: ResolvedAngelEndpoints }
+  | { ok: false; error: string; hint: string; targetHost: string; relaySource: 'user' | 'env' | 'direct' }
+> {
+  const trimmedUser = userRelayUrl?.trim() || '';
+  const trimmedEnv = process.env.SMARTAPI_RELAY_URL?.trim() || '';
+  const relaySource: 'user' | 'env' | 'direct' = trimmedUser ? 'user' : trimmedEnv ? 'env' : 'direct';
+  const rawCandidate = trimmedUser || trimmedEnv;
+
+  if (!rawCandidate) {
+    return {
+      ok: true,
+      endpoints: {
+        isRelay: false,
+        relaySource: 'direct',
+        baseUrl: '',
+        targetHost: 'apiconnect.angelone.in',
+        loginUrl: `${ANGEL_BASE}${ANGEL_LOGIN_PATH}`,
+        refreshUrl: `${ANGEL_BASE}${ANGEL_REFRESH_PATH}`,
+        quoteUrl: `${ANGEL_BASE}${ANGEL_QUOTE_PATH}`,
+        optionGreekUrl: `${ANGEL_BASE}${ANGEL_OPTION_GREEK_PATH}`,
+        scripMasterUrls: [ANGEL_SCRIP_MASTER_URL],
+      },
+    };
+  }
+
+  const parsed = parseAndValidateRelayUrl(rawCandidate);
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      error: parsed.error,
+      hint: 'Provide a public https:// base URL for your Angel One relay without local IPs or credentials.',
+      targetHost: 'invalid-relay',
+      relaySource,
+    };
+  }
+
+  const bareHost = parsed.hostname.replace(/^\[|\]$/g, '');
+  const isLiteralIp = /^\d+\.\d+\.\d+\.\d+$/.test(bareHost) || bareHost.includes(':');
+  if (!isLiteralIp) {
+    try {
+      const resolved = await dns.lookup(bareHost, { all: true, verbatim: true });
+      if (!resolved || resolved.length === 0 || resolved.some((r) => !isPublicIpAddress(r.address))) {
+        return {
+          ok: false,
+          error: `Relay host ${bareHost} resolved to a non-public or disallowed address.`,
+          hint: 'Point your relay domain to a public internet IPv4/IPv6 server.',
+          targetHost: bareHost,
+          relaySource,
+        };
+      }
+    } catch {
+      return {
+        ok: false,
+        error: `DNS lookup failed for relay host ${bareHost}.`,
+        hint: 'Check that your relay domain name resolves cleanly on the public internet.',
+        targetHost: bareHost,
+        relaySource,
+      };
+    }
+  }
+
+  const base = parsed.normalizedUrl;
+  const targetHost = maskRelayHost(base) || parsed.hostname;
+  return {
+    ok: true,
+    endpoints: {
+      isRelay: true,
+      relaySource,
+      baseUrl: base,
+      targetHost,
+      loginUrl: `${base}${ANGEL_LOGIN_PATH}`,
+      refreshUrl: `${base}${ANGEL_REFRESH_PATH}`,
+      quoteUrl: `${base}${ANGEL_QUOTE_PATH}`,
+      optionGreekUrl: `${base}${ANGEL_OPTION_GREEK_PATH}`,
+      scripMasterUrls: [`${base}${ANGEL_SCRIP_MASTER_PATH}`, `${base}/scrip-master`, ANGEL_SCRIP_MASTER_URL],
+    },
+  };
 }
 
 async function resolveVault(user: VerifiedFirebaseUser): Promise<{
@@ -407,9 +506,37 @@ function angelHeaders(apiKey: string, jwtToken?: string): Record<string, string>
 async function angelLogin(
   creds: StoredCreds,
   totp: string
-): Promise<{ ok: true; session: StoredSession } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; session: StoredSession; latencyMs: number; targetHost: string; relaySource: 'user' | 'env' | 'direct' }
+  | {
+      ok: false;
+      httpStatus: number;
+      diagnosticCode: SmartApiDiagnosticCode;
+      error: string;
+      hint: string;
+      latencyMs: number;
+      targetHost: string;
+      relaySource: 'user' | 'env' | 'direct';
+    }
+> {
+  const epRes = await resolveEffectiveAngelEndpoints(creds.relayUrl);
+  if (!epRes.ok) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      diagnosticCode: 'invalid_relay',
+      error: epRes.error,
+      hint: epRes.hint,
+      latencyMs: 0,
+      targetHost: epRes.targetHost,
+      relaySource: epRes.relaySource,
+    };
+  }
+
+  const ep = epRes.endpoints;
+  const started = Date.now();
   try {
-    const resp = await fetch(ANGEL_LOGIN_URL, {
+    const resp = await fetch(ep.loginUrl, {
       method: 'POST',
       headers: angelHeaders(creds.apiKey),
       body: JSON.stringify({
@@ -417,20 +544,62 @@ async function angelLogin(
         password: creds.mpin,
         totp,
       }),
+      redirect: 'manual',
       signal: AbortSignal.timeout(12000),
     });
-    const json = (await resp.json()) as {
+    const latencyMs = Math.max(1, Date.now() - started);
+    const bodyText = await resp.text();
+
+    let json: {
       status?: boolean;
       message?: string;
       errorcode?: string;
       data?: { jwtToken?: string; refreshToken?: string; feedToken?: string };
-    };
-    if (!resp.ok || !json.status || !json.data?.jwtToken) {
+    } | null = null;
+    try {
+      json = JSON.parse(bodyText);
+    } catch {
+      json = null;
+    }
+
+    if (!json || resp.status === 403) {
+      const diag = classifySmartApiFailure({
+        httpStatus: resp.status,
+        bodyText,
+        isRelay: ep.isRelay,
+        targetHost: ep.targetHost,
+      });
       return {
         ok: false,
-        error: json.message || 'Angel One rejected the login details or TOTP code.',
+        httpStatus: 502,
+        diagnosticCode: diag.code,
+        error: diag.message,
+        hint: diag.hint,
+        latencyMs,
+        targetHost: ep.targetHost,
+        relaySource: ep.relaySource,
       };
     }
+
+    if (!resp.ok || !json.status || !json.data?.jwtToken) {
+      const diag = classifySmartApiFailure({
+        httpStatus: resp.status,
+        apiMessage: json.message || 'Angel One rejected the login details or TOTP code.',
+        isRelay: ep.isRelay,
+        targetHost: ep.targetHost,
+      });
+      return {
+        ok: false,
+        httpStatus: 401,
+        diagnosticCode: diag.code,
+        error: diag.message,
+        hint: diag.hint,
+        latencyMs,
+        targetHost: ep.targetHost,
+        relaySource: ep.relaySource,
+      };
+    }
+
     return {
       ok: true,
       session: {
@@ -438,9 +607,27 @@ async function angelLogin(
         refreshToken: json.data.refreshToken ?? '',
         feedToken: json.data.feedToken ?? '',
       },
+      latencyMs,
+      targetHost: ep.targetHost,
+      relaySource: ep.relaySource,
     };
-  } catch {
-    return { ok: false, error: 'Could not reach Angel One SmartAPI server. Please retry.' };
+  } catch (err) {
+    const latencyMs = Math.max(1, Date.now() - started);
+    const diag = classifySmartApiFailure({
+      err,
+      isRelay: ep.isRelay,
+      targetHost: ep.targetHost,
+    });
+    return {
+      ok: false,
+      httpStatus: diag.code === 'timeout' ? 504 : 502,
+      diagnosticCode: diag.code,
+      error: diag.message,
+      hint: diag.hint,
+      latencyMs,
+      targetHost: ep.targetHost,
+      relaySource: ep.relaySource,
+    };
   }
 }
 
@@ -449,11 +636,14 @@ async function angelRefreshSession(
   refreshToken: string
 ): Promise<StoredSession | null> {
   if (!refreshToken) return null;
+  const epRes = await resolveEffectiveAngelEndpoints(creds.relayUrl);
+  if (!epRes.ok) return null;
   try {
-    const resp = await fetch(ANGEL_REFRESH_URL, {
+    const resp = await fetch(epRes.endpoints.refreshUrl, {
       method: 'POST',
       headers: angelHeaders(creds.apiKey),
       body: JSON.stringify({ refreshToken }),
+      redirect: 'manual',
       signal: AbortSignal.timeout(10000),
     });
     const json = (await resp.json()) as {
@@ -487,11 +677,18 @@ async function fetchAngelQuotesWithRetry(
     };
   }
 
+  const epRes = await resolveEffectiveAngelEndpoints(entry.creds.relayUrl);
+  if (!epRes.ok) {
+    return { ok: false, requiresTotp: false, error: epRes.error };
+  }
+  const quoteUrl = epRes.endpoints.quoteUrl;
+
   const doCall = async (jwt: string) => {
-    const resp = await fetch(ANGEL_QUOTE_URL, {
+    const resp = await fetch(quoteUrl, {
       method: 'POST',
       headers: angelHeaders(entry.creds.apiKey, jwt),
       body: JSON.stringify({ mode: 'FULL', exchangeTokens }),
+      redirect: 'manual',
       signal: AbortSignal.timeout(12000),
     });
     const json = (await resp.json()) as {
@@ -548,8 +745,13 @@ async function fetchAngelQuotesWithRetry(
       fetched: json.data?.fetched ?? [],
       unfetchedCount: json.data?.unfetched?.length ?? 0,
     };
-  } catch {
-    return { ok: false, requiresTotp: false, error: 'Failed to reach Angel One quote API.' };
+  } catch (err) {
+    const diag = classifySmartApiFailure({
+      err,
+      isRelay: epRes.endpoints.isRelay,
+      targetHost: epRes.endpoints.targetHost,
+    });
+    return { ok: false, requiresTotp: false, error: diag.message };
   }
 }
 
@@ -595,14 +797,33 @@ function buildNfoOptionMap(entries: Array<ScripMasterEntry & { expiry?: string; 
   return nfoMap;
 }
 
-async function getScripCaches() {
+async function getScripCaches(userRelayUrl?: string) {
   if (scripCache && Date.now() < scripCache.expiresAt) return scripCache;
   if (scripInFlight) return scripInFlight;
 
   const p = (async () => {
-    const resp = await fetch(ANGEL_SCRIP_MASTER_URL, { signal: AbortSignal.timeout(20000) });
-    if (!resp.ok) throw new Error('Unable to download Angel One scrip master.');
-    const entries = (await resp.json()) as Array<ScripMasterEntry & { expiry?: string; strike?: string }>;
+    const epRes = await resolveEffectiveAngelEndpoints(userRelayUrl);
+    const urls = epRes.ok ? epRes.endpoints.scripMasterUrls : [ANGEL_SCRIP_MASTER_URL];
+    let entries: Array<ScripMasterEntry & { expiry?: string; strike?: string }> | null = null;
+
+    for (const url of urls) {
+      try {
+        const resp = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(20000) });
+        if (!resp.ok) continue;
+        const parsed = (await resp.json()) as Array<ScripMasterEntry & { expiry?: string; strike?: string }>;
+        if (Array.isArray(parsed) && parsed.length > 100) {
+          entries = parsed;
+          break;
+        }
+      } catch {
+        // Try next URL candidate
+      }
+    }
+
+    if (!entries) {
+      throw new Error('Unable to download Angel One Scrip Master.');
+    }
+
     const map = buildEquityTokenMap(entries);
     const nfoMap = buildNfoOptionMap(entries);
     const next = { map, nfoMap, expiresAt: Date.now() + 12 * 3600_000 };
@@ -618,8 +839,8 @@ async function getScripCaches() {
   }
 }
 
-async function getScripTokenMap() {
-  const caches = await getScripCaches();
+async function getScripTokenMap(userRelayUrl?: string) {
+  const caches = await getScripCaches(userRelayUrl);
   return caches.map;
 }
 
@@ -628,6 +849,11 @@ const connectSchema = z.object({
   apiKey: z.string().trim().min(4).max(120).optional(),
   clientCode: z.string().trim().min(3).max(40).optional(),
   mpin: z.string().trim().min(4).max(40).optional(),
+  relayUrl: z.string().trim().max(256).optional(),
+});
+
+const testConnectionSchema = z.object({
+  relayUrl: z.string().trim().max(256).optional(),
 });
 
 const liveQuotesSchema = z.object({
@@ -642,6 +868,15 @@ smartApiRouter.get('/status', async (req: AuthedRequest, res: Response) => {
   const { entry, source, needsReentryAfterRestart } = await resolveVault(user);
   const { usingEphemeralKey } = getVaultKey();
 
+  const userRelayUrl = entry?.creds.relayUrl?.trim() || '';
+  const envRelayUrl = process.env.SMARTAPI_RELAY_URL?.trim() || '';
+  const effectiveRelay = userRelayUrl || envRelayUrl;
+  const relaySource: 'user' | 'env' | 'none' = userRelayUrl
+    ? 'user'
+    : envRelayUrl
+    ? 'env'
+    : 'none';
+
   const connected = Boolean(entry?.session?.jwtToken && isSessionActive(entry.expiresAtMs));
   res.json({
     hasCredentials: Boolean(entry),
@@ -655,6 +890,161 @@ smartApiRouter.get('/status', async (req: AuthedRequest, res: Response) => {
     remainingText: connected && entry ? formatRemainingDuration(entry.expiresAtMs) : 'Expired',
     usingEphemeralKey,
     needsReentryAfterRestart,
+    relayConfigured: Boolean(effectiveRelay),
+    relaySource,
+    relayHostMasked: maskRelayHost(effectiveRelay),
+    userRelayUrl,
+    envRelayConfigured: Boolean(envRelayUrl),
+    envRelayHostMasked: maskRelayHost(envRelayUrl),
+  });
+});
+
+smartApiRouter.post('/test-connection', async (req: AuthedRequest, res: Response) => {
+  const user = req.firebaseUser!;
+  const parsed = testConnectionSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Relay URL must be 256 characters or fewer.' });
+    return;
+  }
+
+  const { entry } = await resolveVault(user);
+  // If client explicitly supplied relayUrl in the test payload (even empty string to test direct/env),
+  // use that; otherwise test the saved user vault relay (falling back to SMARTAPI_RELAY_URL / direct).
+  const candidateRelay =
+    parsed.data.relayUrl !== undefined ? parsed.data.relayUrl : entry?.creds.relayUrl;
+
+  const epRes = await resolveEffectiveAngelEndpoints(candidateRelay);
+  if (!epRes.ok) {
+    res.json({
+      ok: false,
+      reachable: false,
+      diagnosticCode: 'invalid_relay',
+      message: epRes.error,
+      hint: epRes.hint,
+      latencyMs: 0,
+      targetHost: epRes.targetHost,
+      relaySource: epRes.relaySource,
+      scripMaster: { reachable: false, latencyMs: 0, error: 'Skipped due to invalid relay URL.' },
+      checkedAt: new Date().toISOString(),
+    });
+    return;
+  }
+
+  const ep = epRes.endpoints;
+
+  const probeAuth = async () => {
+    const started = Date.now();
+    try {
+      const resp = await fetch(ep.loginUrl, {
+        method: 'POST',
+        headers: angelHeaders('diagnostic-probe'),
+        body: JSON.stringify({}),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(6500),
+      });
+      const latencyMs = Math.max(1, Date.now() - started);
+      const bodyText = await resp.text();
+      let isJson = false;
+      try {
+        JSON.parse(bodyText);
+        isJson = true;
+      } catch {
+        isJson = false;
+      }
+
+      if (resp.status !== 403 && isJson) {
+        return {
+          reachable: true,
+          diagnosticCode: 'ok' as SmartApiDiagnosticCode,
+          message: ep.isRelay
+            ? `Relay ${ep.targetHost} reached Angel One login gateway cleanly.`
+            : 'Angel One SmartAPI login gateway is reachable.',
+          hint: 'Gateway responded with valid SmartAPI JSON. Enter your 6-digit TOTP to connect.',
+          latencyMs,
+        };
+      }
+
+      const diag = classifySmartApiFailure({
+        httpStatus: resp.status,
+        bodyText,
+        isRelay: ep.isRelay,
+        targetHost: ep.targetHost,
+      });
+      return {
+        reachable: false,
+        diagnosticCode: diag.code,
+        message: diag.message,
+        hint: diag.hint,
+        latencyMs,
+      };
+    } catch (err) {
+      const latencyMs = Math.max(1, Date.now() - started);
+      const diag = classifySmartApiFailure({
+        err,
+        isRelay: ep.isRelay,
+        targetHost: ep.targetHost,
+      });
+      return {
+        reachable: false,
+        diagnosticCode: diag.code,
+        message: diag.message,
+        hint: diag.hint,
+        latencyMs,
+      };
+    }
+  };
+
+  const probeScripMaster = async () => {
+    const targetUrl = ep.scripMasterUrls[0];
+    const started = Date.now();
+    try {
+      const resp = await fetch(targetUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(6500),
+      });
+      const latencyMs = Math.max(1, Date.now() - started);
+      try {
+        await resp.body?.cancel();
+      } catch {
+        // Ignore stream cancellation noise
+      }
+      if (resp.ok) {
+        return { reachable: true, status: resp.status, latencyMs };
+      }
+      return {
+        reachable: false,
+        status: resp.status,
+        latencyMs,
+        error: `HTTP ${resp.status}`,
+      };
+    } catch (err) {
+      const latencyMs = Math.max(1, Date.now() - started);
+      const diag = classifySmartApiFailure({
+        err,
+        isRelay: ep.isRelay,
+        targetHost: ep.isRelay ? ep.targetHost : 'margincalculator.angelbroking.com',
+      });
+      return {
+        reachable: false,
+        latencyMs,
+        error: diag.code === 'timeout' ? 'Timed out' : diag.code.toUpperCase(),
+      };
+    }
+  };
+
+  const [authProbe, scripProbe] = await Promise.all([probeAuth(), probeScripMaster()]);
+  res.json({
+    ok: authProbe.reachable,
+    reachable: authProbe.reachable,
+    diagnosticCode: authProbe.diagnosticCode,
+    message: authProbe.message,
+    hint: authProbe.hint,
+    latencyMs: authProbe.latencyMs,
+    targetHost: ep.targetHost,
+    relaySource: ep.relaySource,
+    scripMaster: scripProbe,
+    checkedAt: new Date().toISOString(),
   });
 });
 
@@ -672,6 +1062,19 @@ smartApiRouter.post('/connect', async (req: AuthedRequest, res: Response) => {
     return;
   }
 
+  if (parsed.data.relayUrl !== undefined) {
+    const relayCheck = parseAndValidateRelayUrl(parsed.data.relayUrl);
+    if (!relayCheck.ok) {
+      res.status(400).json({
+        error: relayCheck.error,
+        diagnosticCode: 'invalid_relay',
+        hint: 'Use a public https:// base URL or leave Relay URL blank.',
+        latencyMs: 0,
+      });
+      return;
+    }
+  }
+
   const { entry: existing } = await resolveVault(user);
   const providedFull =
     parsed.data.apiKey && parsed.data.clientCode && parsed.data.mpin
@@ -679,20 +1082,35 @@ smartApiRouter.post('/connect', async (req: AuthedRequest, res: Response) => {
           apiKey: parsed.data.apiKey.trim(),
           clientCode: parsed.data.clientCode.trim().toUpperCase(),
           mpin: parsed.data.mpin.trim(),
+          ...(parsed.data.relayUrl ? { relayUrl: parsed.data.relayUrl.trim() } : {}),
         }
       : null;
 
-  const creds = providedFull ?? existing?.creds ?? getEnvCreds();
-  if (!creds) {
+  const baseCreds = providedFull ?? existing?.creds ?? getEnvCreds();
+  if (!baseCreds) {
     res.status(400).json({
       error: 'Please enter your API Key, Client Code, and MPIN once to save them securely.',
     });
     return;
   }
 
+  const creds: StoredCreds = {
+    ...baseCreds,
+    ...(parsed.data.relayUrl !== undefined
+      ? { relayUrl: parsed.data.relayUrl.trim() || undefined }
+      : {}),
+  };
+
   const loginResult = await angelLogin(creds, totp);
   if (!loginResult.ok) {
-    res.status(401).json({ error: loginResult.error });
+    res.status(loginResult.httpStatus).json({
+      error: loginResult.error,
+      diagnosticCode: loginResult.diagnosticCode,
+      hint: loginResult.hint,
+      latencyMs: loginResult.latencyMs,
+      targetHost: loginResult.targetHost,
+      relaySource: loginResult.relaySource,
+    });
     return;
   }
 
@@ -723,6 +1141,8 @@ smartApiRouter.post('/connect', async (req: AuthedRequest, res: Response) => {
     updatedAtMs: now,
   });
 
+  const envRelay = process.env.SMARTAPI_RELAY_URL?.trim() || '';
+  const effectiveRelay = creds.relayUrl || envRelay;
   const { usingEphemeralKey } = getVaultKey();
   res.json({
     connected: true,
@@ -734,6 +1154,10 @@ smartApiRouter.post('/connect', async (req: AuthedRequest, res: Response) => {
     connectedAtMs: now,
     expiresAtMs,
     remainingText: formatRemainingDuration(expiresAtMs, now),
+    latencyMs: loginResult.latencyMs,
+    targetHost: loginResult.targetHost,
+    relayConfigured: Boolean(effectiveRelay),
+    relayHostMasked: maskRelayHost(effectiveRelay),
   });
 });
 
@@ -813,7 +1237,7 @@ smartApiRouter.post('/quotes', async (req: AuthedRequest, res: Response) => {
   }
 
   try {
-    const tokenMap = await getScripTokenMap();
+    const tokenMap = await getScripTokenMap(entry.creds.relayUrl);
     const exchangeTokens: Record<string, string[]> = {};
     const tokenToReqSymbols = new Map<string, string[]>();
 
@@ -860,8 +1284,10 @@ smartApiRouter.post('/quotes', async (req: AuthedRequest, res: Response) => {
       updatedAt: new Date().toISOString(),
       source: 'angelone-smartapi',
     });
-  } catch {
-    res.status(502).json({ error: 'Unable to fetch live Angel One quotes right now.' });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Unable to fetch live Angel One quotes right now.',
+    });
   }
 });
 
@@ -898,6 +1324,12 @@ smartApiRouter.post('/option-chain', async (req: AuthedRequest, res: Response) =
     return;
   }
 
+  const epRes = await resolveEffectiveAngelEndpoints(entry.creds.relayUrl);
+  if (!epRes.ok) {
+    res.status(400).json({ error: epRes.error });
+    return;
+  }
+
   const symbol = parsed.data.symbol.toUpperCase();
   const expiryDdMmmYyyy = formatExpiryDdMmmYyyy(parsed.data.expiryDate);
 
@@ -908,10 +1340,11 @@ smartApiRouter.post('/option-chain', async (req: AuthedRequest, res: Response) =
     let liveSpotPrice: number | undefined;
 
     // 1) Official Angel One Option Greeks endpoint
-    const greekResp = await fetch(ANGEL_OPTION_GREEK_URL, {
+    const greekResp = await fetch(epRes.endpoints.optionGreekUrl, {
       method: 'POST',
       headers: angelHeaders(entry.creds.apiKey, entry.session.jwtToken),
       body: JSON.stringify({ name: symbol, expirydate: expiryDdMmmYyyy }),
+      redirect: 'manual',
       signal: AbortSignal.timeout(12000),
     });
     if (greekResp.ok) {
@@ -944,15 +1377,15 @@ smartApiRouter.post('/option-chain', async (req: AuthedRequest, res: Response) =
       }
     }
 
-    // 2) Live NFO contract quotes (up to 48 nearest strikes around spot) + live spot quote
-    const caches = await getScripCaches();
+    // 2) Live NFO contract quotes (up to 148 nearest strikes around spot, chunked in 50-token batches) + live spot quote
+    const caches = await getScripCaches(entry.creds.relayUrl);
     const contracts = caches.nfoMap.get(`${symbol}::${expiryDdMmmYyyy}`) ?? [];
     const targetSpot = parsed.data.spotPrice ?? 0;
     const sortedContracts =
       targetSpot > 0
         ? [...contracts].sort((a, b) => Math.abs(a.strike - targetSpot) - Math.abs(b.strike - targetSpot))
         : contracts;
-    const selectedNfo = sortedContracts.slice(0, 48);
+    const selectedNfo = sortedContracts.slice(0, 148);
 
     const exchangeTokens: Record<string, string[]> = {};
     const nfoByToken = new Map<string, NfoContractEntry>();
@@ -975,9 +1408,13 @@ smartApiRouter.post('/option-chain', async (req: AuthedRequest, res: Response) =
       }
     }
 
-    if (Object.keys(exchangeTokens).length > 0) {
-      const qRes = await fetchAngelQuotesWithRetry(user, entry, exchangeTokens);
-      if (qRes.ok) {
+    const tokenBatches = chunkExchangeTokens(exchangeTokens, 50);
+    if (tokenBatches.length > 0) {
+      const batchResults = await Promise.all(
+        tokenBatches.map((batch) => fetchAngelQuotesWithRetry(user, entry, batch))
+      );
+      for (const qRes of batchResults) {
+        if (!qRes.ok) continue;
         for (const raw of qRes.fetched) {
           const rawRec = raw as SmartApiRawQuote & {
             depth?: { buy?: Array<{ price?: number }>; sell?: Array<{ price?: number }> };

@@ -439,6 +439,7 @@ export function NewsDeskView({
                               <div className="text-[10px] font-sans text-slate-400 dark:text-[#64748B]">
                                 {formatQuoteBadge({
                                   source: ev.quoteSource,
+                                  provider: ev.quoteProvider,
                                   exchange: ev.quoteExchange,
                                   tradeDate: ev.quoteDate,
                                   resolvedSymbol: ev.resolvedSymbol,

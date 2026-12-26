@@ -4,8 +4,10 @@ import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
 import { smartApiRouter } from './smartapiRoutes.ts';
 import { optionsRouter } from './optionsRoutes.ts';
+import { marketRouter } from './marketRoutes.ts';
 import {
   buildScreenerCsv,
+  computeUniverseBreadth,
   computeUniverseCounts,
   filterAndSortStocks,
   getRecentIstTradingDates,
@@ -222,6 +224,7 @@ async function getScreenerCache(forceRefresh = false): Promise<ScreenerCache> {
     }
 
     const counts = computeUniverseCounts(stocks);
+    const breadth = computeUniverseBreadth(stocks, nse.date || bse.date);
     const fetchedAt = new Date().toISOString();
     const status: ScreenerStatus = {
       ready: stocks.length > 0,
@@ -229,8 +232,9 @@ async function getScreenerCache(forceRefresh = false): Promise<ScreenerCache> {
       bseDate: bse.date,
       fetchedAt,
       sourceNote:
-        'Official EOD exchange archives (NSE Equity Master + Bhavdata & BSE UDiFF Bhavcopy). Not real-time tick quotes.',
+        'Official EOD exchange archives (NSE Equity Master + Bhavdata & BSE UDiFF Bhavcopy). Live broker ticks overlay when connected.',
       counts,
+      breadth,
       availableSeries: Array.from(seriesSet).sort(),
       availableGroups: Array.from(groupSet).sort(),
       nseError: nse.error,
@@ -324,6 +328,7 @@ export const app = express();
 app.use(express.json({ limit: '1mb' }));
 app.use('/api/smartapi', smartApiRouter);
 app.use('/api/options', optionsRouter);
+app.use('/api/market', marketRouter);
 
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({

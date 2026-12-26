@@ -58,6 +58,7 @@ export interface OptionLeg {
   optionType: OptionType;
   tradingSymbol: string;
   ltp: number;
+  priceSource?: 'live' | 'trade' | 'settlement';
   prevClose: number;
   change: number;
   changePct: number;
@@ -1017,9 +1018,20 @@ export function buildOptionChainSnapshot(params: {
       r.symbol === targetSymbol &&
       (r.instrumentType === 'STF' || r.instrumentType === 'IDF') &&
       r.expiryDate === selectedExpiry &&
-      (r.close > 0 || r.last > 0)
+      (r.close > 0 || r.last > 0 || r.settlePrice > 0)
   );
-  const futuresPrice = futuresRow ? round(futuresRow.last > 0 ? futuresRow.last : futuresRow.close, 2) : null;
+  const futuresPrice = futuresRow
+    ? round(
+        futuresRow.volume === 0 && futuresRow.settlePrice > 0
+          ? futuresRow.settlePrice
+          : futuresRow.last > 0
+          ? futuresRow.last
+          : futuresRow.close > 0
+          ? futuresRow.close
+          : futuresRow.settlePrice,
+        2
+      )
+    : null;
   const futuresBasis = futuresPrice !== null ? round(futuresPrice - spotPrice, 2) : null;
   const futuresBasisPct =
     futuresBasis !== null && spotPrice > 0 ? round((futuresBasis / spotPrice) * 100, 2) : null;
@@ -1064,8 +1076,25 @@ export function buildOptionChainSnapshot(params: {
     const ov = overlayMap.get(`${strike}:${type}`);
     if (!raw && !ov) return null;
 
-    const eodPrice = raw ? (raw.close > 0 ? raw.close : raw.last > 0 ? raw.last : raw.settlePrice) : 0;
-    const ltp = ov?.ltp && ov.ltp > 0 ? ov.ltp : eodPrice;
+    const volume = ov?.volume !== undefined && ov.volume >= 0 ? Math.round(ov.volume) : raw?.volume ?? 0;
+
+    let priceSource: 'live' | 'trade' | 'settlement' = 'trade';
+    let eodPrice = 0;
+    if (raw) {
+      if (raw.volume === 0 && raw.settlePrice > 0) {
+        eodPrice = raw.settlePrice;
+        priceSource = 'settlement';
+      } else {
+        eodPrice = raw.close > 0 ? raw.close : raw.last > 0 ? raw.last : raw.settlePrice;
+        priceSource = raw.close > 0 || raw.last > 0 ? 'trade' : 'settlement';
+      }
+    }
+
+    let ltp = eodPrice;
+    if (ov?.ltp && ov.ltp > 0) {
+      ltp = ov.ltp;
+      priceSource = 'live';
+    }
     const prevClose = ov?.prevClose && ov.prevClose > 0 ? ov.prevClose : raw?.prevClose ?? ltp;
     const change = round(ltp - prevClose, 2);
     const changePct = prevClose > 0 ? round((change / prevClose) * 100, 2) : 0;
@@ -1074,7 +1103,6 @@ export function buildOptionChainSnapshot(params: {
     const oiChange = ov?.oiChange !== undefined ? Math.round(ov.oiChange) : raw?.oiChange ?? 0;
     const prevOi = Math.max(0, oi - oiChange);
     const oiChangePct = prevOi > 0 ? round((oiChange / prevOi) * 100, 2) : oiChange > 0 ? 100 : 0;
-    const volume = ov?.volume !== undefined && ov.volume >= 0 ? Math.round(ov.volume) : raw?.volume ?? 0;
 
     const hasLiveGreeks =
       ov?.delta !== undefined &&
@@ -1151,6 +1179,7 @@ export function buildOptionChainSnapshot(params: {
       optionType: type,
       tradingSymbol: ov?.tradingSymbol || raw?.tradingSymbol || `${targetSymbol} ${strike} ${type}`,
       ltp: round(ltp, 2),
+      priceSource,
       prevClose: round(prevClose, 2),
       change,
       changePct,

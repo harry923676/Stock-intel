@@ -242,7 +242,7 @@
         "credsCiphertext": {
           "type": "string",
           "maxLength": 4096,
-          "description": "Base64 AES-256-GCM encrypted JSON containing apiKey, clientCode, and mpin."
+          "description": "Base64 AES-256-GCM encrypted JSON containing apiKey, clientCode, mpin, and optional relayUrl."
         },
         "sessionCiphertext": {
           "type": "string",

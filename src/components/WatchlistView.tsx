@@ -154,12 +154,17 @@ export function WatchlistView({
     };
 
     void pullLive();
-    const timer = window.setInterval(() => {
-      void pullLive();
-    }, 30_000);
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        void pullLive();
+      }
+    };
+    const timer = window.setInterval(tick, 15_000);
+    document.addEventListener('visibilitychange', tick);
     return () => {
       active = false;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
     };
   }, [smartApiConnected, user, allSymbolsKey, resolvedQuotes]);
 
@@ -371,7 +376,7 @@ export function WatchlistView({
                   </h2>
                   <p className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8]">
                     {smartApiConnected
-                      ? 'Live · Angel One LTP (30s refresh)'
+                      ? 'Live · Angel One LTP (15s refresh)'
                       : quoteTradeDate || quoteDate
                       ? `Official NSE/BSE EOD · ${quoteTradeDate || quoteDate}`
                       : 'Official NSE/BSE quotes'}
@@ -491,6 +496,7 @@ export function WatchlistView({
                     const sourceTag = shared
                       ? formatQuoteBadge({
                           source: shared.source,
+                          provider: shared.provider,
                           exchange: shared.exchange,
                           tradeDate: shared.tradeDate,
                           resolvedSymbol: shared.resolvedSymbol,
