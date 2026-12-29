@@ -1,0 +1,140 @@
+/* Financial tables, charts, motion choreography, live tick flashes, and responsive print rules */
+
+/* Tables */
+.e6-table-header {
+  background: var(--e6-pocket);
+  border-bottom: 1px solid var(--e6-edge);
+  color: var(--e6-ink-2);
+}
+
+.e6-strike-col {
+  background: var(--e6-well);
+  color: var(--e6-ink);
+}
+
+/* Charts */
+.e6-chart-surface {
+  background: var(--e6-pocket);
+  border-radius: var(--radius-pocket);
+  box-shadow:
+    inset 0 1.5px 3px rgba(var(--e6-shade), calc(0.08 * var(--e6-shade-a))),
+    inset 0 0 0 1px rgba(var(--e6-shade), 0.06),
+    0 1px 0 var(--e6-lip);
+}
+
+/* Keyframes & Motion */
+@keyframes e6-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes e6-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes e6-flash-up {
+  0% {
+    background-color: color-mix(in srgb, var(--si-pos) 24%, transparent);
+    border-radius: 6px;
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes e6-flash-down {
+  0% {
+    background-color: color-mix(in srgb, var(--si-neg) 24%, transparent);
+    border-radius: 6px;
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes e6-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.e6-page-enter {
+  animation: e6-page-enter var(--dur-page) var(--ease-tactile) both;
+}
+
+.e6-pop-in {
+  animation: e6-pop-in var(--dur-modal) var(--ease-tactile) both;
+}
+
+.e6-dropdown-in {
+  animation: e6-pop-in var(--dur-dropdown) var(--ease-tactile) both;
+}
+
+.e6-flash-up {
+  animation: e6-flash-up 720ms var(--ease-tactile);
+}
+
+.e6-flash-down {
+  animation: e6-flash-down 720ms var(--ease-tactile);
+}
+
+.e6-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--e6-well) 25%,
+    color-mix(in srgb, var(--e6-tile-top) 75%, var(--e6-well)) 50%,
+    var(--e6-well) 75%
+  );
+  background-size: 200% 100%;
+  animation: e6-shimmer 1.6s linear infinite;
+  border-radius: 8px;
+}
+
+/* Reduced motion & print rules */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  aside,
+  header,
+  .no-print,
+  .mobile-bottom-nav {
+    display: none !important;
+  }
+
+  main {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+  }
+}

@@ -93,7 +93,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={() => void signOutUser()}
-              className="min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg border border-red-500/40 text-[var(--si-neg)] hover:bg-red-50 dark:hover:bg-[var(--si-neg-soft)] shrink-0 cursor-pointer"
+              className="min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-[11px] border border-[color-mix(in_srgb,var(--si-neg)_40%,transparent)] text-[var(--si-neg)] hover:bg-[var(--si-neg-soft)] shrink-0 cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Sign out</span>

@@ -18,7 +18,7 @@ const NSE_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const COOKIE_TTL_MS = 4 * 60 * 1000;
-const LIVE_CACHE_TTL_MS = 14_000;
+const LIVE_CACHE_TTL_MS = 10_000;
 const MAX_CONCURRENT_H2_REQUESTS = 3;
 const SAFE_SYMBOL_RE = /^[A-Z0-9&-]{1,24}$/;
 

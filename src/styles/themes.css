@@ -1,0 +1,208 @@
+/* Light Lavender & Dark Obsidian-Violet Semantic Themes */
+
+:root {
+  color-scheme: light;
+
+  /* Exact measured GitDiagram light reference tokens */
+  --background: #e3d2f8;
+  --foreground: #16101e;
+  --secondary-text: #463d53;
+  --border: #cfbfe3;
+
+  --button-gradient-top: #fdfbff;
+  --button-gradient-bottom: #f3edfb;
+  --button-text: #463d53;
+
+  /* Extended light palette */
+  --surface: #f4edfc;
+  --surface-elevated: #fdfbff;
+  --surface-secondary: #efe5fb;
+  --surface-hover: #f8f3ff;
+
+  --text-primary: #16101e;
+  --text-secondary: #463d53;
+  --text-muted: #6c607b;
+
+  --border-primary: #cfbfe3;
+  --border-secondary: #ded0ef;
+
+  --accent-primary: #9855e8;
+  --accent-secondary: #b478f4;
+  --accent-light: #d8b2ff;
+  --accent-dark: #7134b5;
+
+  --positive: #1f7a58;
+  --negative: #b24159;
+  --warning: #8f5a10;
+  --information: #315ccc;
+
+  /* Tactile E6 slab/keycap aliases */
+  --e6-table: #e3d2f8;
+  --e6-slab: #f3e9fe;
+  --e6-slab-hi: #f8f2ff;
+  --e6-slab-lo: #efe4fd;
+  --e6-slab-side: #d5c4ea;
+  --e6-well: #e8dcf8;
+  --e6-pocket: #ebe0fa;
+  --e6-tile-top: #fdfbff;
+  --e6-tile-bot: #f3edfb;
+  --e6-ink: #16101e;
+  --e6-ink-2: #463d53;
+  --e6-muted: #6c607b;
+  --e6-faint: #8e80a0;
+  --e6-edge: rgba(58, 26, 100, 0.14);
+  --e6-shade: 52, 22, 94;
+  --e6-shade-a: 1;
+  --e6-lip: rgba(255, 255, 255, 0.95);
+  --e6-lip-soft: rgba(255, 255, 255, 0.6);
+  --e6-key: #b16ef3;
+  --e6-key-mid: #ca93ff;
+  --e6-key-top: #e2bfff;
+  --e6-key-ink: #12081d;
+  --e6-key-shade: 70, 22, 140;
+  --e6-key-rim: rgba(91, 33, 182, 0.42);
+  --e6-key-side: #9855e8;
+  --e6-inlay: #9333ea;
+  --e6-accent: #7134b5;
+  --e6-led-on: #a855f7;
+  --e6-led-off: #d4c8e3;
+
+  /* Whisper-soft pastel card tints */
+  --e6-t-indigo-top: #f7f1ff;
+  --e6-t-indigo-bot: #ebe0fb;
+  --e6-t-sage-top: #f2f8f5;
+  --e6-t-sage-bot: #e3efe9;
+  --e6-t-rose-top: #fdf2f6;
+  --e6-t-rose-bot: #f5e2ea;
+  --e6-t-amber-top: #fbf6ec;
+  --e6-t-amber-bot: #f2e8d4;
+  --e6-t-teal-top: #f2f7fc;
+  --e6-t-teal-bot: #e4eef7;
+
+  /* Financial semantic aliases (harmonized sage/rose + violet) */
+  --si-pos: var(--positive);
+  --si-pos-soft: #e6f2ec;
+  --si-neg: var(--negative);
+  --si-neg-soft: #f6e4ea;
+  --si-warn: var(--warning);
+  --si-warn-soft: #f5ebd9;
+  --si-violet: #7134b5;
+  --si-violet-soft: #efe3fd;
+  --si-chart-grid: rgba(66, 34, 110, 0.13);
+  --si-chart-axis: #6c607b;
+  --si-tooltip-bg: #fdfbff;
+  --si-tooltip-border: #cfbfe3;
+  --si-tooltip-text: #16101e;
+
+  --e6-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.25  0 0 0 0 0.12  0 0 0 0 0.42  0 0 0 0.038 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --e6-ambient:
+    radial-gradient(1200px 640px at 14% -8%, rgba(255, 255, 255, 0.42), transparent 62%),
+    radial-gradient(960px 540px at 88% 4%, rgba(180, 120, 244, 0.18), transparent 60%);
+
+  --si-bg: var(--e6-table);
+  --si-surface: var(--e6-slab);
+  --si-card: var(--e6-tile-top);
+  --si-subtle: var(--e6-pocket);
+  --si-border: var(--e6-edge);
+  --si-text: var(--e6-ink);
+  --si-muted: var(--e6-ink-2);
+  --si-faint: var(--e6-muted);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Exact measured GitDiagram dark reference tokens */
+  --background: #0d0a12;
+  --foreground: #f1ecf8;
+  --secondary-text: #c8c0d4;
+  --border: #302b3b;
+
+  --button-gradient-top: #2e2a38;
+  --button-gradient-bottom: #26222f;
+  --button-text: #c8c0d4;
+
+  /* Extended dark palette */
+  --surface: #211d2c;
+  --surface-elevated: #2e2a38;
+  --surface-secondary: #191520;
+  --surface-hover: #353041;
+
+  --text-primary: #f1ecf8;
+  --text-secondary: #c8c0d4;
+  --text-muted: #a89db7;
+
+  --border-primary: #302b3b;
+  --border-secondary: #443b52;
+
+  --accent-primary: #bd82ff;
+  --accent-secondary: #a761f1;
+  --accent-light: #ddb7ff;
+  --accent-dark: #7a3ec4;
+
+  --positive: #5fd1a4;
+  --negative: #f18398;
+  --warning: #f2be6b;
+  --information: #85adff;
+
+  /* Tactile E6 obsidian-violet slab tokens */
+  --e6-table: #0d0a12;
+  --e6-slab: #1e1a27;
+  --e6-slab-hi: #252030;
+  --e6-slab-lo: #1a1722;
+  --e6-slab-side: #131118;
+  --e6-well: #121017;
+  --e6-pocket: #17151d;
+  --e6-tile-top: #2e2a38;
+  --e6-tile-bot: #26222f;
+  --e6-ink: #f1ecf8;
+  --e6-ink-2: #c8c0d4;
+  --e6-muted: #a89db7;
+  --e6-faint: #7f748f;
+  --e6-edge: rgba(0, 0, 0, 0.55);
+  --e6-shade: 0, 0, 0;
+  --e6-shade-a: 2.6;
+  --e6-lip: rgba(255, 255, 255, 0.1);
+  --e6-lip-soft: rgba(255, 255, 255, 0.05);
+  --e6-key: #b16ef3;
+  --e6-key-mid: #ca93ff;
+  --e6-key-top: #e2bfff;
+  --e6-key-ink: #12081d;
+  --e6-key-shade: 40, 8, 84;
+  --e6-key-rim: #07040b;
+  --e6-key-side: #5b2a99;
+  --e6-inlay: #c084fc;
+  --e6-accent: #ddb7ff;
+  --e6-led-on: #c084fc;
+  --e6-led-off: #3b3645;
+
+  --e6-t-indigo-top: #322a42;
+  --e6-t-indigo-bot: #292236;
+  --e6-t-sage-top: #23312b;
+  --e6-t-sage-bot: #1d2823;
+  --e6-t-rose-top: #36262e;
+  --e6-t-rose-bot: #2c1f25;
+  --e6-t-amber-top: #332c22;
+  --e6-t-amber-bot: #29231b;
+  --e6-t-teal-top: #242e38;
+  --e6-t-teal-bot: #1e262f;
+
+  --si-pos: var(--positive);
+  --si-pos-soft: #1d2d26;
+  --si-neg: var(--negative);
+  --si-neg-soft: #36232a;
+  --si-warn: var(--warning);
+  --si-warn-soft: #32291c;
+  --si-violet: #ddb7ff;
+  --si-violet-soft: #2e2240;
+  --si-chart-grid: rgba(206, 190, 232, 0.14);
+  --si-chart-axis: #a89db7;
+  --si-tooltip-bg: #26222f;
+  --si-tooltip-border: rgba(255, 255, 255, 0.12);
+  --si-tooltip-text: #f1ecf8;
+
+  --e6-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.85  0 0 0 0 0.78  0 0 0 0 1  0 0 0 0.028 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --e6-ambient:
+    radial-gradient(1200px 640px at 14% -8%, rgba(189, 130, 255, 0.08), transparent 62%),
+    radial-gradient(960px 540px at 88% 4%, rgba(113, 52, 181, 0.1), transparent 60%);
+}

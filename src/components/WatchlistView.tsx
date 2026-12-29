@@ -130,7 +130,10 @@ export function WatchlistView({
     if (syms.length === 0) return;
 
     let active = true;
+    let inFlight = false;
     const pullLive = async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const token = await user.getIdToken();
         const resp = await fetch('/api/smartapi/quotes', {
@@ -150,6 +153,8 @@ export function WatchlistView({
         }
       } catch {
         // Keep last quotes on transient failure
+      } finally {
+        if (active) inFlight = false;
       }
     };
 
@@ -159,7 +164,7 @@ export function WatchlistView({
         void pullLive();
       }
     };
-    const timer = window.setInterval(tick, 15_000);
+    const timer = window.setInterval(tick, 5_000);
     document.addEventListener('visibilitychange', tick);
     return () => {
       active = false;
@@ -376,7 +381,7 @@ export function WatchlistView({
                   </h2>
                   <p className="text-[11px] font-mono text-[var(--e6-muted)]">
                     {smartApiConnected
-                      ? 'Live · Angel One LTP (15s refresh)'
+                      ? 'Live · Angel One LTP (5s refresh)'
                       : quoteTradeDate || quoteDate
                       ? `Official NSE/BSE EOD · ${quoteTradeDate || quoteDate}`
                       : 'Official NSE/BSE quotes'}
@@ -616,7 +621,7 @@ export function WatchlistView({
                   aria-label={`Toggle alert rule ${rule.label}`}
                   onClick={() => onToggleAlert(rule.id)}
                   className={`relative shrink-0 w-11 h-6 rounded-full transition-colors cursor-pointer ${
-                    rule.enabled ? 'bg-[var(--e6-key)]' : 'bg-slate-300 dark:bg-slate-700'
+                    rule.enabled ? 'bg-[var(--e6-key)]' : 'bg-[var(--e6-well)] border border-[var(--e6-edge)]'
                   }`}
                 >
                   <span

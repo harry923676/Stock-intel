@@ -1,0 +1,41 @@
+/* GitDiagram reference typography, motion, and shared scale tokens */
+
+:root {
+  /* Measured reference typography */
+  --font-display: "Archivo", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Archivo", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "Martian Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --text-body-size: 16px;
+  --text-body-weight: 400;
+  --text-heading-size: 30px;
+  --text-heading-weight: 640;
+  --text-heading-tracking: -0.9px;
+  --text-button-size: 14.5px;
+  --text-button-weight: 560;
+  --text-button-tracking: -0.0725px;
+
+  /* Shape radii */
+  --radius-btn: 11px;
+  --radius-input: 10px;
+  --radius-card: 18px;
+  --radius-pocket: 16px;
+  --radius-well: 12px;
+  --radius-slab: 24px;
+  --radius-slab-lg: 26px;
+
+  /* Motion timings & reference easing */
+  --ease-tactile: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-press: 100ms;
+  --dur-transform: 140ms;
+  --dur-shadow: 140ms;
+  --dur-color: 150ms;
+  --dur-tooltip: 150ms;
+  --dur-card: 180ms;
+  --dur-dropdown: 180ms;
+  --dur-modal: 220ms;
+  --dur-theme: 250ms;
+  --dur-sidebar: 250ms;
+  --dur-page: 280ms;
+}

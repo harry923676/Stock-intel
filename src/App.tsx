@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Bookmark,
   CalendarDays,
   Layers,
   LayoutDashboard,
+  Menu,
   MessageSquare,
   Moon,
   Newspaper,
@@ -12,6 +13,7 @@ import {
   SlidersHorizontal,
   Sun,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
@@ -93,13 +95,26 @@ export default function App() {
     retryProfileSync,
     clearAuthError,
   } = useAuth();
-  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
-    loadJson<'dark' | 'light'>(STORAGE_KEY_THEME, 'light')
-  );
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY_THEME);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed === 'dark' || parsed === 'light') return parsed;
+      }
+      return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+        ? 'dark'
+        : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [timeZone, setTimeZone] = useState<TimeZoneCode>(() =>
     loadJson<TimeZoneCode>(STORAGE_KEY_TZ, 'IST')
   );
   const [view, setView] = useState<NavView>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string>(DEMO_NEWS_EVENTS[0].id);
   const [assistantSymbol, setAssistantSymbol] = useState<string>('');
   const [optionChainSymbol, setOptionChainSymbol] = useState<string>('NIFTY');
@@ -109,6 +124,36 @@ export default function App() {
     withheldOnly?: boolean;
     key: number;
   }>({ key: 0 });
+
+  const scrollContentToTop = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const mainEl = mainScrollRef.current;
+    if (mainEl && window.innerWidth >= 1024) {
+      mainEl.scrollTo({ top: 0, behavior });
+    } else {
+      window.scrollTo({ top: 0, behavior });
+    }
+  }, []);
+
+  // Auto-hide mobile drawer on Escape or resize to desktop, and lock background scroll when open
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    const onResize = () => {
+      if (window.innerWidth >= 1024) setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [mobileMenuOpen]);
 
   // Local fallback state (used when signed out and as source for optional 1-click cloud sync)
   const [localWatchlists, setLocalWatchlists] = useState<Watchlist[]>(() =>
@@ -219,17 +264,29 @@ export default function App() {
     void refreshSmartApiStatus();
   }, [authReady, refreshSmartApiStatus]);
 
-  // Real NSE + Global market indices every 15s when visible
+  // Real NSE + Global market indices every 5s when visible (10s server cache fallback)
   useEffect(() => {
-    void fetchMarketIndices();
-    const tick = () => {
-      if (document.visibilityState === 'visible') {
-        void fetchMarketIndices();
+    let active = true;
+    let inFlight = false;
+    const run = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        await fetchMarketIndices();
+      } finally {
+        if (active) inFlight = false;
       }
     };
-    const timer = window.setInterval(tick, 15_000);
+    void run();
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        void run();
+      }
+    };
+    const timer = window.setInterval(tick, 5_000);
     document.addEventListener('visibilitychange', tick);
     return () => {
+      active = false;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
@@ -248,15 +305,27 @@ export default function App() {
 
   useEffect(() => {
     if (!user || !smartApiStatus?.connected) return;
-    void fetchLiveIndices();
-    const tick = () => {
-      if (document.visibilityState === 'visible') {
-        void fetchLiveIndices();
+    let active = true;
+    let inFlight = false;
+    const run = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        await fetchLiveIndices();
+      } finally {
+        if (active) inFlight = false;
       }
     };
-    const timer = window.setInterval(tick, 15_000);
+    void run();
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        void run();
+      }
+    };
+    const timer = window.setInterval(tick, 5_000);
     document.addEventListener('visibilitychange', tick);
     return () => {
+      active = false;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
@@ -631,17 +700,29 @@ export default function App() {
     void fetchEodQuotes();
   }, [fetchEodQuotes]);
 
-  // Auto-refresh real market stock quotes every 15s when visible
+  // Auto-refresh real market stock quotes every 5s when visible (10s server cache fallback)
   useEffect(() => {
-    void fetchMarketStockQuotes();
-    const tick = () => {
-      if (document.visibilityState === 'visible') {
-        void fetchMarketStockQuotes();
+    let active = true;
+    let inFlight = false;
+    const run = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        await fetchMarketStockQuotes();
+      } finally {
+        if (active) inFlight = false;
       }
     };
-    const timer = window.setInterval(tick, 15_000);
+    void run();
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        void run();
+      }
+    };
+    const timer = window.setInterval(tick, 5_000);
     document.addEventListener('visibilitychange', tick);
     return () => {
+      active = false;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
@@ -652,15 +733,27 @@ export default function App() {
       setLiveStockQuotes({});
       return;
     }
-    void fetchLiveStockQuotes();
-    const tick = () => {
-      if (document.visibilityState === 'visible') {
-        void fetchLiveStockQuotes();
+    let active = true;
+    let inFlight = false;
+    const run = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        await fetchLiveStockQuotes();
+      } finally {
+        if (active) inFlight = false;
       }
     };
-    const timer = window.setInterval(tick, 15_000);
+    void run();
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        void run();
+      }
+    };
+    const timer = window.setInterval(tick, 5_000);
     document.addEventListener('visibilitychange', tick);
     return () => {
+      active = false;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
@@ -749,7 +842,7 @@ export default function App() {
   const handleSelectEvent = (id: string) => {
     setSelectedEventId(id);
     setView('analysis');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollContentToTop('smooth');
   };
 
   const handleOpenNewsFilter = (filter: {
@@ -759,7 +852,7 @@ export default function App() {
   }) => {
     setNewsFilterInit({ ...filter, key: Date.now() });
     setView('news');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollContentToTop('smooth');
   };
 
   const handleTogglePrimaryWatchlist = useCallback(
@@ -962,91 +1055,158 @@ export default function App() {
     { id: 'watchlist', label: 'Lists', icon: Bookmark },
   ];
 
-  return (
-    <div className="min-h-screen bg-[var(--e6-table)] text-[var(--e6-ink)] flex lg:p-3 lg:gap-3">
-      {/* Desktop Tactile Slab Sidebar (244px) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-[244px] lg:shrink-0 e6-slab sticky top-3 h-[calc(100vh-24px)] overflow-hidden">
-        <div className="h-14 px-5 flex items-center gap-2.5 border-b e6-divider">
-          <span className="w-2.5 h-2.5 rounded-[4px] bg-[var(--e6-key)] shadow-[0_0_0_1px_var(--e6-key-rim),inset_0_1px_0_#ffffff99]" aria-hidden="true" />
+  const handleNavigateView = (nextView: NavView) => {
+    setView(nextView);
+    setMobileMenuOpen(false);
+    scrollContentToTop('smooth');
+  };
+
+  const renderSidebarContent = (isDrawer: boolean) => (
+    <>
+      <div className="h-14 px-5 flex items-center justify-between gap-2.5 border-b e6-divider shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            className="w-2.5 h-2.5 rounded-[4px] bg-[var(--e6-key)] shadow-[0_0_0_1px_var(--e6-key-rim),inset_0_1px_0_#ffffff99] shrink-0"
+            aria-hidden="true"
+          />
           <button
             type="button"
-            onClick={() => setView('dashboard')}
+            onClick={() => handleNavigateView('dashboard')}
             className="font-display text-[17px] font-extrabold tracking-[-0.02em] text-[var(--e6-ink)] whitespace-nowrap cursor-pointer"
           >
             StockIntel AI
           </button>
         </div>
-
-        <nav aria-label="Main navigation" className="flex-1 p-3 space-y-1.5 overflow-y-auto thin-scroll">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = view === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                data-active={active ? 'true' : undefined}
-                aria-pressed={active}
-                onClick={() => setView(item.id)}
-                className={`w-full min-h-[40px] px-3 py-2 flex items-center justify-between gap-2 text-[13px] whitespace-nowrap cursor-pointer transition-all ${
-                  active
-                    ? 'e6-key-quiet text-[var(--e6-ink)] font-semibold'
-                    : 'rounded-[10px] text-[var(--e6-ink-2)] hover:text-[var(--e6-ink)] hover:bg-[color-mix(in_srgb,var(--e6-ink)_4%,transparent)] font-medium'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${active ? 'text-[var(--e6-accent)]' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                <span className="e6-led" data-on={active ? 'true' : 'false'} aria-hidden="true" />
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="p-3.5 border-t e6-divider">
-          <div className="e6-pocket p-3 text-[11px] text-[var(--e6-muted)] space-y-1">
-            <p className="font-semibold flex items-center gap-2 text-[var(--e6-ink)]">
-              <span
-                className={
-                  smartApiStatus?.connected || displayedIndices.some((i) => i.status === 'NSE Live')
-                    ? 'e6-led-sage'
-                    : 'e6-led'
-                }
-                aria-hidden="true"
-              />
-              <span className="truncate">
-                {smartApiStatus?.connected
-                  ? 'Angel One Live Feed'
-                  : displayedIndices.some((i) => i.status === 'NSE Live')
-                  ? 'NSE Live + Exchange EOD'
-                  : 'Real Market + EOD'}
-              </span>
-            </p>
-            <p className="leading-relaxed">
-              {smartApiStatus?.connected
-                ? '15s broker ticks + exchange archives. AI uses web grounding.'
-                : '15s NSE live refresh + Bhavcopy close. AI uses web grounding.'}
-            </p>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col gap-2.5 lg:gap-3">
-        {/* Compact Top Header Slab */}
-        <header className="sticky top-0 lg:top-3 z-30 h-[52px] lg:h-14 px-3 sm:px-5 flex items-center justify-between gap-4 e6-slab-compact rounded-none lg:rounded-[18px]">
+        {isDrawer && (
           <button
             type="button"
-            onClick={() => setView('dashboard')}
-            className="lg:hidden flex items-center gap-2 font-display text-base font-extrabold tracking-[-0.02em] text-[var(--e6-ink)] whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Close navigation menu"
+            className="min-h-[34px] min-w-[34px] flex items-center justify-center e6-key-quiet shrink-0"
           >
-            <span className="w-2 h-2 rounded-[3px] bg-[var(--e6-key)] shadow-[0_0_0_1px_var(--e6-key-rim)]" aria-hidden="true" />
-            <span>StockIntel AI</span>
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
+        )}
+      </div>
+
+      <nav
+        aria-label={isDrawer ? 'Mobile slide-out navigation' : 'Main navigation'}
+        className="flex-1 p-3 space-y-1.5 overflow-y-auto thin-scroll"
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = view === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              data-active={active ? 'true' : undefined}
+              aria-pressed={active}
+              onClick={() => handleNavigateView(item.id)}
+              className={`w-full min-h-[40px] px-3 py-2 flex items-center justify-between gap-2 text-[13px] whitespace-nowrap cursor-pointer transition-all ${
+                active
+                  ? 'e6-key-quiet text-[var(--e6-ink)] font-semibold'
+                  : 'rounded-[10px] text-[var(--e6-ink-2)] hover:text-[var(--e6-ink)] hover:bg-[color-mix(in_srgb,var(--e6-ink)_4%,transparent)] font-medium'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${active ? 'text-[var(--e6-accent)]' : ''}`}
+                  aria-hidden="true"
+                />
+                <span className="truncate">{item.label}</span>
+              </span>
+              <span className="e6-led" data-on={active ? 'true' : 'false'} aria-hidden="true" />
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="p-3.5 border-t e6-divider shrink-0">
+        <div className="e6-pocket p-3 text-[11px] text-[var(--e6-muted)] space-y-1">
+          <p className="font-semibold flex items-center gap-2 text-[var(--e6-ink)]">
+            <span
+              className={
+                smartApiStatus?.connected || displayedIndices.some((i) => i.status === 'NSE Live')
+                  ? 'e6-led-sage'
+                  : 'e6-led'
+              }
+              aria-hidden="true"
+            />
+            <span className="truncate">
+              {smartApiStatus?.connected
+                ? 'Angel One Live Feed'
+                : displayedIndices.some((i) => i.status === 'NSE Live')
+                ? 'NSE Live + Exchange EOD'
+                : 'Real Market + EOD'}
+            </span>
+          </p>
+          <p className="leading-relaxed">
+            {smartApiStatus?.connected
+              ? '5s broker ticks + exchange archives. AI uses web grounding.'
+              : '5s refresh (10s NSE cache) + Bhavcopy close. AI uses web grounding.'}
+          </p>
+        </div>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="min-h-screen lg:h-dvh lg:overflow-hidden bg-[var(--e6-table)] text-[var(--e6-ink)] flex lg:p-3 lg:gap-3">
+      {/* Desktop Fixed Tactile Slab Sidebar (244px, always open) */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-[244px] lg:shrink-0 e6-slab h-full overflow-hidden">
+        {renderSidebarContent(false)}
+      </aside>
+
+      {/* Mobile Auto-Hide Slide-Out Left Drawer */}
+      <div
+        className={`lg:hidden fixed inset-0 z-50 transition-opacity duration-200 motion-reduce:transition-none ${
+          mobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+        aria-hidden={!mobileMenuOpen}
+      >
+        <div
+          className="absolute inset-0 bg-[#0d0a12]/60 backdrop-blur-[2px]"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+        <aside
+          id="mobile-left-drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+          className={`relative z-10 h-full w-[min(280px,82vw)] flex flex-col e6-slab rounded-none rounded-r-[22px] pb-safe overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${
+            mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          {renderSidebarContent(true)}
+        </aside>
+      </div>
+
+      {/* Main Content Area (header + ticker pinned on desktop; <main> scrolls independently) */}
+      <div className="flex-1 min-w-0 flex flex-col gap-2.5 lg:gap-3 lg:min-h-0 lg:overflow-hidden">
+        {/* Compact Top Header Slab */}
+        <header className="sticky top-0 lg:static z-30 shrink-0 h-[52px] lg:h-14 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 e6-slab-compact rounded-none lg:rounded-[18px]">
+          <div className="flex items-center gap-2 min-w-0 lg:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-left-drawer"
+              className="min-h-[36px] min-w-[36px] flex items-center justify-center e6-key-quiet shrink-0"
+            >
+              <Menu className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigateView('dashboard')}
+              className="flex items-center gap-2 font-display text-base font-extrabold tracking-[-0.02em] text-[var(--e6-ink)] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span className="w-2 h-2 rounded-[3px] bg-[var(--e6-key)] shadow-[0_0_0_1px_var(--e6-key-rim)]" aria-hidden="true" />
+              <span>StockIntel AI</span>
+            </button>
+          </div>
 
           <div className="hidden lg:flex items-center gap-2 text-xs text-[var(--e6-muted)] whitespace-nowrap">
             <span>NSE / BSE Intelligence</span>
@@ -1056,7 +1216,7 @@ export default function App() {
             </span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setTimeZone(timeZone === 'IST' ? 'UTC' : timeZone === 'UTC' ? 'EST' : 'IST')}
@@ -1079,54 +1239,33 @@ export default function App() {
               <span className="e6-switch-knob" aria-hidden="true" />
             </button>
 
-            <AuthButton onOpenWatchlists={() => setView('watchlist')} />
+            <AuthButton onOpenWatchlists={() => handleNavigateView('watchlist')} />
 
             <button
               type="button"
-              onClick={() => setView('settings')}
+              onClick={() => handleNavigateView('settings')}
               aria-label="Open settings and compliance"
-              className="lg:hidden min-h-[36px] min-w-[36px] flex items-center justify-center e6-key-quiet"
+              className="hidden sm:flex lg:hidden min-h-[36px] min-w-[36px] items-center justify-center e6-key-quiet"
             >
               <Settings className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </header>
 
-        {/* Scrollable Recessed Market Indices Pocket */}
-        <MarketTicker
-          indices={displayedIndices}
-          isLive={Boolean(liveIndices && liveIndices.length > 0)}
-          onConnectBroker={() => {
-            setView('settings');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-        />
-
-        {/* Secondary Compact Links for Mobile/Tablet */}
-        <div className="lg:hidden flex items-center gap-2 px-3 pt-1 overflow-x-auto no-scrollbar">
-          {[
-            { id: 'options' as NavView, label: 'Option Chain' },
-            { id: 'analysis' as NavView, label: 'Stock Dossier' },
-            { id: 'calendar' as NavView, label: 'Calendar' },
-            { id: 'performance' as NavView, label: 'Accuracy' },
-            { id: 'settings' as NavView, label: 'Sources & Rules' },
-          ].map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              aria-pressed={view === s.id}
-              onClick={() => setView(s.id)}
-              className={`min-h-[34px] px-3 text-xs whitespace-nowrap shrink-0 ${
-                view === s.id ? 'e6-key' : 'e6-key-quiet'
-              }`}
-            >
-              {s.label}
-            </button>
-          ))}
+        {/* Scrollable Recessed Market Indices Pocket (pinned on desktop) */}
+        <div className="shrink-0">
+          <MarketTicker
+            indices={displayedIndices}
+            isLive={Boolean(liveIndices && liveIndices.length > 0)}
+            onConnectBroker={() => handleNavigateView('settings')}
+          />
         </div>
 
-        {/* Workspace Viewport Slab */}
-        <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-24 lg:pb-8 e6-slab rounded-none lg:rounded-[24px]">
+        {/* Workspace Viewport Slab (scrolls independently on desktop) */}
+        <main
+          ref={mainScrollRef}
+          className="flex-1 w-full max-w-[1680px] 2xl:max-w-[1840px] mx-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-24 lg:pb-8 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain thin-scroll e6-slab rounded-none lg:rounded-[26px]"
+        >
           {(authError || profileSyncError || syncError) && (
             <div
               role="alert"
@@ -1174,6 +1313,7 @@ export default function App() {
             </div>
           )}
 
+          <div key={view} className="e6-page-enter">
           {view === 'dashboard' && (
             <DashboardView
               events={liveEvents}
@@ -1191,13 +1331,9 @@ export default function App() {
               onOpenNewsFilter={handleOpenNewsFilter}
               onAskAboutStock={(sym) => {
                 setAssistantSymbol(sym);
-                setView('assistant');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                handleNavigateView('assistant');
               }}
-              onNavigate={(v) => {
-                setView(v);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
+              onNavigate={handleNavigateView}
             />
           )}
 
@@ -1209,13 +1345,11 @@ export default function App() {
               onToggleWatchlist={handleTogglePrimaryWatchlist}
               onAskAboutStock={(sym) => {
                 setAssistantSymbol(sym);
-                setView('assistant');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                handleNavigateView('assistant');
               }}
               onOpenOptionChain={(sym) => {
                 setOptionChainSymbol(sym);
-                setView('options');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                handleNavigateView('options');
               }}
               onSelectFeaturedEvent={handleSelectEvent}
             />
@@ -1225,14 +1359,10 @@ export default function App() {
             <OptionChainView
               initialSymbol={optionChainSymbol}
               smartApiConnected={Boolean(smartApiStatus?.connected)}
-              onOpenSettings={() => {
-                setView('settings');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
+              onOpenSettings={() => handleNavigateView('settings')}
               onAskAboutStock={(sym) => {
                 setAssistantSymbol(sym);
-                setView('assistant');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                handleNavigateView('assistant');
               }}
             />
           )}
@@ -1301,14 +1431,10 @@ export default function App() {
               onToggleSymbol={handleToggleWatchlistSymbol}
               onToggleAlert={handleToggleAlert}
               onSelectEvent={handleSelectEvent}
-              onOpenScreener={() => {
-                setView('screener');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
+              onOpenScreener={() => handleNavigateView('screener')}
               onAskAboutStock={(sym) => {
                 setAssistantSymbol(sym);
-                setView('assistant');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                handleNavigateView('assistant');
               }}
             />
           )}
@@ -1334,6 +1460,7 @@ export default function App() {
               onChangeTimeZone={setTimeZone}
             />
           )}
+          </div>
         </main>
       </div>
 
@@ -1349,10 +1476,7 @@ export default function App() {
             <button
               key={t.id}
               type="button"
-              onClick={() => {
-                setView(t.id);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
+              onClick={() => handleNavigateView(t.id)}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer ${
                 active ? 'text-[var(--e6-accent)] font-semibold' : 'text-[var(--e6-muted)]'
               }`}

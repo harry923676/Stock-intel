@@ -1,0 +1,1174 @@
+
+Act as a Principal Frontend Architect, Senior UI/UX Designer,
+CSS Expert, Motion Graphics Designer and Professional Financial
+Dashboard Developer.
+
+I want you to completely redesign the frontend appearance of
+my existing Stock Intel web application using the visual design
+system of the following reference website.
+
+REFERENCE WEBSITE:
+https://gitdiagram.com/harry923676/stock-intel
+
+
+DESIGN FIDELITY:
+Maximum possible visual similarity.
+
+FUNCTIONALITY PRESERVATION:
+Preserve 100% of existing intended functionality.
+
+============================================================
+1. PRIMARY OBJECTIVE
+============================================================
+
+Completely transform the visual appearance of my existing
+web application by implementing the reference website's:
+
+- CSS styling
+- Colour combinations
+- Typography
+- Background textures
+- Background gradients
+- Visual hierarchy
+- Component appearance
+- Beautiful three-dimensional buttons
+- Soft elevated surfaces
+- Neumorphic styling
+- Layered shadows
+- Border treatments
+- Rounded corners
+- Graphics
+- Iconography
+- Animations
+- Micro-interactions
+- Hover effects
+- Click effects
+- Transition effects
+- Light mode
+- Dark mode
+- Theme switching
+- Responsive behaviour
+- Overall visual sophistication
+
+Closely reproduce the reference website's soft lavender,
+tactile, dimensional and clean design language throughout
+my entire application.
+
+The reference website is a visual design reference.
+
+Do not convert my Stock Intel application into a repository
+diagram generator or architecture visualisation application.
+
+Retain my complete stock market research application,
+existing features, original content and business purpose.
+
+============================================================
+2. REFERENCE WEBSITE ANALYSIS
+============================================================
+
+Before implementation, inspect the reference URL wherever
+browser and URL inspection capabilities are available.
+
+Analyse its rendered interface, including:
+
+- Light theme
+- Dark theme
+- Navigation bar
+- Main heading
+- Action toolbar
+- Information buttons
+- Export buttons
+- Dropdown menus
+- Primary purple buttons
+- Theme selector
+- Main visualisation container
+- Floating controls
+- Component blocks
+- Background texture
+- Shadows
+- Typography
+- Borders
+- Component spacing
+- Hover states
+- Active states
+- Pressed states
+- Animation behaviour
+- Responsive layouts
+
+If direct website inspection is unavailable, use the detailed
+design specifications supplied below.
+
+Do not abandon the implementation because external website
+access is unavailable.
+
+Do not claim to have inspected properties that could not
+be accessed.
+
+============================================================
+3. ACTUAL REFERENCE DESIGN TOKENS
+============================================================
+
+The following important CSS values have already been measured
+from the reference website.
+
+Use these as the foundation of the entire design system.
+
+LIGHT MODE:
+
+--background: #E3D2F8;
+--foreground: #16101E;
+--secondary-text: #463D53;
+--border: #CFBFE3;
+
+--button-gradient-top: #FDFBFF;
+--button-gradient-bottom: #F3EDFB;
+--button-text: #463D53;
+
+DARK MODE:
+
+--background: #0D0A12;
+--foreground: #F1ECF8;
+--secondary-text: #C8C0D4;
+--border: #302B3B;
+
+--button-gradient-top: #2E2A38;
+--button-gradient-bottom: #26222F;
+--button-text: #C8C0D4;
+
+TYPOGRAPHY:
+
+Primary font family:
+Archivo, ui-sans-serif, system-ui, sans-serif
+
+Body font size: 16px
+Body font weight: 400
+
+Main heading font size: 30px
+Main heading font weight: 640
+Main heading letter spacing: -0.9px
+
+Button font size: 14.5px
+Button font weight: 560
+Button letter spacing: -0.0725px
+
+Button border radius: 11px
+
+ANIMATION VALUES:
+
+Transform duration: 140ms
+Shadow duration: 140ms
+Colour transition: 150ms
+
+Primary easing:
+cubic-bezier(0.23, 1, 0.32, 1)
+
+Create centralised semantic CSS variables for every colour,
+gradient, typography, border, shadow and animation property.
+
+Use a variable version of Archivo where available.
+
+============================================================
+4. COMPLETE LIGHT MODE DESIGN
+============================================================
+
+Implement a beautiful soft lavender colour theme matching
+the reference website.
+
+Use these additional recommended design values wherever
+exact reference measurements are unavailable:
+
+--background: #E3D2F8;
+--surface: #F4EDFC;
+--surface-elevated: #FDFBFF;
+--surface-secondary: #EFE5FB;
+--surface-hover: #F8F3FF;
+
+--text-primary: #16101E;
+--text-secondary: #463D53;
+--text-muted: #71657F;
+
+--border-primary: #CFBFE3;
+--border-secondary: #DED0EF;
+
+--accent-primary: #9855E8;
+--accent-secondary: #B478F4;
+--accent-light: #D8B2FF;
+--accent-dark: #7134B5;
+
+--positive: #087A52;
+--negative: #C5304E;
+--warning: #985500;
+--information: #315CCC;
+
+Ensure the interface contains:
+
+- Soft pastel lavender backgrounds
+- Subtle purple atmospheric gradients
+- Fine background noise texture
+- Pearl-white elevated surfaces
+- Smooth dimensional shadows
+- Fine semi-transparent borders
+- Subtle internal highlights
+- Clean readable typography
+- Soft pastel component groups
+- Premium purple primary actions
+
+Avoid overwhelming decorative elements.
+
+============================================================
+5. COMPLETE DARK MODE DESIGN
+============================================================
+
+Implement a dark theme matching the reference website's
+deep charcoal-purple appearance.
+
+Recommended supplementary design tokens:
+
+--background: #0D0A12;
+--surface: #211D2C;
+--surface-elevated: #2E2A38;
+--surface-secondary: #191520;
+--surface-hover: #353041;
+
+--text-primary: #F1ECF8;
+--text-secondary: #C8C0D4;
+--text-muted: #A89DB7;
+
+--border-primary: #302B3B;
+--border-secondary: #443B52;
+
+--accent-primary: #BD82FF;
+--accent-secondary: #A761F1;
+--accent-light: #DDB7FF;
+
+--positive: #43D9A2;
+--negative: #FF7085;
+--warning: #F8BD63;
+--information: #85ADFF;
+
+Implement:
+
+- Near-black purple background
+- Subtle background grain
+- Charcoal-purple cards
+- Soft internal highlights
+- Deep layered shadows
+- Lavender accent colours
+- High-contrast financial data
+- Subtle illuminated active states
+- Dark gradient buttons
+- Consistent chart colours
+
+Ensure every component supports both themes, including
+charts, dropdowns, tooltips, tables, forms and modals.
+
+============================================================
+6. BACKGROUND TEXTURE AND GRAPHICS
+============================================================
+
+Recreate the reference website's distinctive textured
+background.
+
+Implement a subtle SVG-based fractal noise texture using
+feTurbulence or equivalent lightweight CSS-compatible
+techniques.
+
+Recommended implementation:
+
+- Seamless repeating SVG noise texture
+- Approximately 180px by 180px texture tile
+- Fractal noise
+- Base frequency approximately 0.9
+- Three octaves
+- Very low opacity
+- Theme-sensitive intensity
+- Subtle lavender radial gradient lighting
+
+The texture should be barely visible and add a premium,
+soft material appearance.
+
+Requirements:
+
+- No interference with text readability
+- No interference with chart readability
+- No distracting continuous movement
+- No unnecessary GPU usage
+- No pointer-event interference
+- No external image dependency
+
+============================================================
+7. RECREATE THE REFERENCE 3D BUTTON SYSTEM
+============================================================
+
+This is one of the most important design requirements.
+
+Reproduce GitDiagram's dimensional, physically elevated,
+soft-touch buttons throughout the application.
+
+Use the following measured light-mode shadow structure
+as the starting point:
+
+.btn-secondary {
+  background: linear-gradient(
+    180deg,
+    #FDFBFF 0%,
+    #F3EDFB 100%
+  );
+
+  color: #463D53;
+  border: none;
+  border-radius: 11px;
+
+  font-family: 'Archivo', sans-serif;
+  font-size: 14.5px;
+  font-weight: 560;
+  letter-spacing: -0.0725px;
+
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.95),
+    0 0 0 1px rgba(58,26,100,0.14),
+    0 2px 0 #DAD1E7,
+    0 2px 0 1px rgba(58,26,100,0.14),
+    0 3px 2px rgba(52,22,94,0.12),
+    0 6px 8px -3px rgba(52,22,94,0.16);
+
+  transition:
+    transform 140ms cubic-bezier(0.23,1,0.32,1),
+    box-shadow 140ms cubic-bezier(0.23,1,0.32,1),
+    color 150ms ease;
+}
+
+DARK MODE BUTTONS:
+
+.dark .btn-secondary {
+  background: linear-gradient(
+    180deg,
+    #2E2A38 0%,
+    #26222F 100%
+  );
+
+  color: #C8C0D4;
+
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.10),
+    0 0 0 1px rgba(0,0,0,0.55),
+    0 2px 0 #211E29,
+    0 2px 0 1px rgba(0,0,0,0.55),
+    0 3px 2px rgba(0,0,0,0.12),
+    0 6px 8px -3px rgba(0,0,0,0.416);
+}
+
+PRIMARY ACTION BUTTONS:
+
+Create beautiful lavender-purple dimensional buttons inspired
+by the reference website's purple Video button.
+
+Suggested gradient:
+
+background: linear-gradient(
+  180deg,
+  #E2BFFF 0%,
+  #CA93FF 50%,
+  #B16EF3 100%
+);
+
+Include:
+
+- Subtle top-edge highlights
+- Darker purple lower edge
+- Soft purple cast shadow
+- Accurate icon alignment
+- Strong readable text
+- Rounded corners
+- Smooth physical press feedback
+
+BUTTON INTERACTIONS:
+
+Default:
+- Elevated tactile appearance.
+
+Hover:
+- Move upward by approximately 1px.
+- Slightly increase shadow.
+- Subtly brighten gradient.
+
+Pressed:
+- Move downward by approximately 2px.
+- Reduce lower shadow.
+- Simulate a physical button being pressed.
+
+Focus:
+- Accessible purple focus ring.
+
+Disabled:
+- Reduced emphasis.
+- No elevation animation.
+
+Apply this button system consistently to all existing
+buttons throughout the application.
+
+============================================================
+8. MAIN APPLICATION LAYOUT
+============================================================
+
+Recreate the reference website's visual structure while
+adapting it to a professional financial dashboard.
+
+HEADER:
+
+- Existing Stock Intel logo on the left
+- Bold Archivo typography
+- Clean horizontal navigation
+- Minimal visual clutter
+- Soft transparent background
+- Compact navigation items
+- Beautiful active-state indicators
+- Theme switcher on the right
+- Existing user profile controls
+- Existing notification controls
+
+PAGE TITLE AREA:
+
+- Large, clear page heading
+- Approximately 30px desktop heading
+- Muted contextual text
+- Bold active section name
+- Right-aligned dimensional action buttons
+- Consistent spacing and alignment
+
+MAIN WORKSPACE:
+
+Create a large, softly elevated rounded workspace inspired
+by GitDiagram's main diagram container.
+
+Recommended styling:
+
+- 24px to 28px corner radius
+- Fine lavender border
+- Subtle internal highlight
+- Soft ambient shadow
+- Light lavender-white surface
+- Dark charcoal surface in dark mode
+- Comfortable internal padding
+- Responsive content grid
+
+Use approximately 24px outer desktop margins and
+12px to 16px mobile margins.
+
+Preserve the existing navigation structure and all routes.
+
+============================================================
+9. APPLY DESIGN TO ALL STOCK INTEL MODULES
+============================================================
+
+Inspect my current project and redesign every existing module.
+
+Specifically inspect the following components where present:
+
+- App.tsx
+- DashboardView.tsx
+- StockAnalysisView.tsx
+- NewsDeskView.tsx
+- OptionChainView.tsx
+
+Also redesign all other existing frontend components.
+
+A. MARKET DASHBOARD
+
+Redesign:
+
+- Market overview
+- Live market indices
+- NIFTY 50
+- SENSEX
+- BANK NIFTY
+- Market breadth
+- Top gainers
+- Top losers
+- Most active stocks
+- Sector performance
+- Market sentiment
+- Watchlist
+- Stock ranking
+- Market summary
+
+Use beautiful pastel elevated cards, clear numerical
+hierarchy and consistent financial colours.
+
+B. STOCK ANALYSIS
+
+Redesign:
+
+- Stock search
+- Company overview
+- Current market price
+- Price movement
+- Technical analysis
+- Fundamental analysis
+- Financial ratios
+- Valuation
+- Support and resistance
+- Historical charts
+- Existing predictions
+- Quantitative scores
+- Risk indicators
+
+Preserve all calculations and displayed values.
+
+C. NEWS INTELLIGENCE
+
+Redesign:
+
+- News cards
+- News headlines
+- News sources
+- Publication timestamps
+- Related stocks
+- News sentiment
+- Impact classifications
+- Existing confidence indicators
+- Existing prediction dates
+- Existing technical justification
+- Existing fundamental justification
+
+Use expandable cards and clean visual hierarchy where
+compatible with current functionality.
+
+D. STOCK SCREENER
+
+Redesign:
+
+- Filter panels
+- Search inputs
+- Dropdowns
+- Range sliders
+- Screening criteria
+- Results tables
+- Ranking indicators
+- Sorting controls
+- Pagination
+- Saved filters
+
+E. OPTION CHAIN
+
+Redesign:
+
+- Call and put tables
+- Strike-price column
+- Expiry selectors
+- Open interest
+- Change in open interest
+- Implied volatility
+- Volume
+- Existing PCR indicators
+- ATM highlighting
+- Existing support and resistance indicators
+
+Maintain numerical alignment and financial readability.
+
+F. OTHER EXISTING MODULES
+
+Apply the same design system to:
+
+- Authentication pages
+- Registration pages
+- User profiles
+- Settings
+- API configuration
+- SmartAPI configuration
+- Watchlists
+- Portfolio pages
+- Reports
+- Notifications
+- Dialogs
+- Error pages
+- Loading screens
+- Empty states
+
+Only redesign modules that already exist.
+
+Do not create fake financial features or mock data.
+
+============================================================
+10. CARD DESIGN AND COMPONENT BEAUTIFICATION
+============================================================
+
+Create reusable elevated card components inspired by the
+reference website's pastel diagram blocks.
+
+Recommended card variants:
+
+- Lavender
+- Pearl white
+- Soft blue
+- Mint green
+- Soft peach
+- Soft rose
+- Neutral charcoal
+
+Use pastel colours selectively to group related information.
+
+Suggested light-mode card styling:
+
+background: linear-gradient(
+  160deg,
+  #FAF7FF,
+  #EFE7FA
+);
+
+border-radius: 18px;
+
+border: 1px solid rgba(106,73,148,0.16);
+
+box-shadow:
+  inset 0 1px 0 rgba(255,255,255,0.85),
+  0 2px 3px rgba(64,34,102,0.08),
+  0 8px 20px rgba(64,34,102,0.08);
+
+Implement:
+
+- Smooth rounded corners
+- Layered elevation
+- Subtle internal highlights
+- Soft ambient shadows
+- Consistent padding
+- Beautiful icon containers
+- Clean heading hierarchy
+
+Card hover effects should be subtle and limited to
+interactive cards.
+
+Avoid excessive shadows and unnecessary nested containers.
+
+============================================================
+11. PROFESSIONAL FINANCIAL CHARTS
+============================================================
+
+Redesign all existing charts to match the new visual system.
+
+Preserve the existing charting library and chart functionality.
+
+Implement:
+
+- Theme-aware chart backgrounds
+- Fine grid lines
+- Smooth chart rendering
+- Clear axis labels
+- Accessible tooltips
+- Beautiful floating chart controls
+- Dimensional timeframe selector buttons
+- Soft gradient area fills
+- Clean crosshairs
+- Responsive chart sizing
+- Full-screen controls where already supported
+- Professional candlestick colours
+- Clear volume bars
+- Consistent legends
+
+Use:
+
+- Green for positive market movements
+- Red for negative market movements
+- Lavender for selection and neutral interactions
+- Blue for informational comparisons
+- Amber for warnings
+
+Do not alter:
+
+- Chart data
+- Candlestick values
+- Indicators
+- Time intervals
+- Trading calculations
+- Technical analysis calculations
+- Historical values
+- API responses
+
+Ensure decorative effects never distort financial information.
+
+============================================================
+12. TABLE AND NUMERICAL DATA DESIGN
+============================================================
+
+Create a professional financial data-table appearance.
+
+Include:
+
+- Soft elevated table containers
+- Rounded table corners
+- Subtle header backgrounds
+- Fine separators
+- Sticky headers where appropriate
+- Smooth row hover effects
+- Compact readable rows
+- Clear sorting indicators
+- Dimensional pagination controls
+- Consistent numeric alignment
+
+Use:
+
+font-variant-numeric: tabular-nums;
+
+Right-align financial numbers.
+
+Preserve existing:
+
+- Indian currency formatting
+- Rupee symbols
+- Percentage changes
+- Decimal precision
+- Ranking order
+- Sorting logic
+- Financial calculations
+- Data timestamps
+
+Never modify values to improve visual presentation.
+
+Do not rely solely on colour to communicate market
+direction. Retain signs, arrows and descriptive labels.
+
+============================================================
+13. ICONOGRAPHY AND GRAPHICS
+============================================================
+
+Implement a consistent thin-stroke SVG icon system.
+
+Prefer the existing icon library or Lucide React where
+appropriate.
+
+Recommended specifications:
+
+- Icon size: 16px to 22px
+- Stroke width: 1.6px to 2px
+- Rounded stroke caps
+- Consistent visual weight
+- Theme-aware colours
+- Accurate vertical alignment
+
+Use beautiful dimensional icon containers for important
+dashboard sections.
+
+Retain my existing Stock Intel logo and brand identity.
+
+Create original graphical elements consistent with the
+reference design.
+
+Do not import GitDiagram's branding, advertisements,
+repository-specific content or unrelated navigation.
+
+============================================================
+14. ANIMATIONS AND MICRO-INTERACTIONS
+============================================================
+
+Implement smooth, lightweight and premium motion throughout
+the entire application.
+
+Use the reference easing curve:
+
+cubic-bezier(0.23, 1, 0.32, 1)
+
+Recommended motion system:
+
+Button hover: 140ms
+Button press: 100ms
+Icon transitions: 150ms
+Card hover: 180ms
+Dropdown opening: 180ms
+Tooltip appearance: 150ms
+Modal entrance: 220ms
+Page entrance: 280ms
+Theme transition: 250ms
+Sidebar transition: 250ms
+
+Implement appropriate:
+
+- Fade-in effects
+- Subtle slide-up entrances
+- Soft scale transitions
+- Physical button press animations
+- Smooth dropdown animations
+- Accordion transitions
+- Modal opening and closing
+- Tab selection animations
+- Loading skeleton shimmer
+- Chart entrance transitions
+- Stock price update highlights
+- Notification animations
+- Smooth theme transitions
+- Interactive icon animations
+
+For live market updates:
+
+- Briefly highlight increasing prices in green.
+- Briefly highlight decreasing prices in red.
+- Keep numerical values stable and readable.
+- Prevent layout shifts.
+- Avoid restarting animations unnecessarily.
+- Avoid animating the entire dashboard on every refresh.
+
+Respect prefers-reduced-motion.
+
+Avoid excessive bouncing, rotating, blinking, particle
+effects or unnecessary cinematic animations.
+
+============================================================
+15. LIGHT AND DARK THEME SWITCHER
+============================================================
+
+Recreate the reference website's compact sun/moon theme
+switcher.
+
+Include:
+
+- Rounded capsule container
+- Sun icon
+- Moon icon
+- Sliding selected indicator
+- Subtle dimensional shadow
+- Smooth theme transition
+- Accessible keyboard interaction
+- Tooltip showing the available theme action
+
+Persist the selected theme using the application's existing
+preference storage or localStorage.
+
+Respect the system theme on first visit if no saved
+preference exists.
+
+Prevent incorrect theme flashing during page loading.
+
+Update every chart, card, table, form, modal, tooltip,
+dropdown and background when the theme changes.
+
+============================================================
+16. FORM ELEMENTS AND INPUT STYLING
+============================================================
+
+Redesign every existing:
+
+- Search box
+- Text input
+- Password field
+- Dropdown
+- Select menu
+- Checkbox
+- Radio button
+- Toggle
+- Slider
+- Date picker
+- Textarea
+- API configuration field
+
+Use soft recessed surfaces, subtle inner shadows, rounded
+corners and lavender focus indicators.
+
+Ensure:
+
+- Clear placeholder text
+- Visible field labels
+- Accessible keyboard focus
+- Readable validation messages
+- Smooth interaction transitions
+- Consistent control heights
+
+Never display sensitive keys or credentials in decorative
+UI elements, logs or screenshots.
+
+============================================================
+17. RESPONSIVE DESIGN AND 4K QUALITY
+============================================================
+
+Make the entire application responsive and crystal clear
+at the following viewport widths:
+
+320px
+375px
+390px
+414px
+480px
+768px
+1024px
+1280px
+1366px
+1440px
+1920px
+2560px
+3840px
+
+Ensure:
+
+- Sharp typography
+- High-quality SVG graphics
+- Responsive grid layouts
+- Proper spacing
+- Touch-friendly controls
+- Responsive charts
+- Responsive financial tables
+- No accidental horizontal scrolling
+- No clipped text
+- No overlapping cards
+- No broken dropdowns
+- No distorted icons
+- No inaccessible navigation items
+
+For wide financial tables, provide contained horizontal
+scrolling where necessary.
+
+Optimise desktop information density without making text
+too small.
+
+Ensure the application looks professional on Full HD,
+2K and 4K displays.
+
+============================================================
+18. REUSABLE DESIGN SYSTEM ARCHITECTURE
+============================================================
+
+Inspect the current project architecture and implement
+a centralised design system compatible with it.
+
+Where appropriate, organise styling into:
+
+src/styles/
+  tokens.css
+  themes.css
+  typography.css
+  layout.css
+  buttons.css
+  cards.css
+  forms.css
+  tables.css
+  charts.css
+  animations.css
+  responsive.css
+
+Create or adapt reusable components such as:
+
+- AppShell
+- PageHeader
+- ActionToolbar
+- ThemeToggle
+- ElevatedButton
+- ElevatedCard
+- MarketIndexCard
+- StockCard
+- FinancialTable
+- StatusBadge
+- SearchInput
+- FilterPanel
+- ChartContainer
+- Tooltip
+- Modal
+- Dropdown
+- LoadingSkeleton
+
+Use the existing framework and styling conventions.
+
+If Tailwind CSS is already installed, integrate the design
+tokens into its existing theme system.
+
+Avoid duplicate component libraries, unnecessary dependencies,
+excessive inline CSS and conflicting global styles.
+
+Do not rebuild the project from scratch.
+
+============================================================
+19. CRITICAL FUNCTIONALITY PROTECTION
+============================================================
+
+This is a frontend redesign task.
+
+Do not modify the existing business logic.
+
+Preserve the following files and their functional behaviour
+where present:
+
+- AuthContext.tsx
+- firebase.ts
+- cloudStore.ts
+- marketRoutes.ts
+- quoteResolver.ts
+- nseLiveClient.ts
+- marketFeedEngine.ts
+- quantEngine.ts
+- screenerEngine.ts
+- optionChainEngine.ts
+- smartapiRoutes.ts
+- smartApiEngine.ts
+
+Preserve all existing:
+
+- Firebase authentication
+- Firebase database connections
+- User accounts
+- Saved stock data
+- Market data providers
+- NSE integrations
+- Yahoo Finance integrations
+- SmartAPI integrations
+- API routes
+- API keys and environment variables
+- Live stock prices
+- Data refresh intervals
+- Technical analysis
+- Fundamental analysis
+- Quantitative analysis
+- News analysis
+- Stock ranking algorithms
+- Prediction algorithms
+- Option chain calculations
+- Existing financial formulas
+- Search and filtering
+- Sorting and pagination
+- Navigation routes
+- Existing user permissions
+
+Do not introduce additional API calls for visual effects.
+
+Do not replace live data with sample data.
+
+Do not remove existing functionality.
+
+Do not expose any API credentials.
+
+Do not change application behaviour unless strictly required
+for an approved visual interaction.
+
+============================================================
+20. PERFORMANCE OPTIMISATION
+============================================================
+
+Ensure that the redesigned application remains fast and
+responsive during live stock market updates.
+
+Implement:
+
+- Efficient CSS transitions
+- Optimised SVG graphics
+- Lightweight background textures
+- Efficient React rendering
+- Appropriate memoisation
+- Stable component keys
+- Prevention of unnecessary re-renders
+- Lazy loading where beneficial
+- Efficient chart updates
+- Reduced layout shifts
+- GPU-friendly transformations
+
+Avoid large animation libraries unless genuinely necessary.
+
+Target smooth 60 FPS interactions on capable devices.
+
+Do not allow beautification effects to slow down market
+data rendering or user interactions.
+
+============================================================
+21. TESTING AND VISUAL VERIFICATION
+============================================================
+
+After implementation:
+
+1. Run the application in Google AI Studio Preview.
+
+2. Verify the complete application in light mode.
+
+3. Verify the complete application in dark mode.
+
+4. Check every existing page and component.
+
+5. Compare the redesigned interface with the reference
+   website wherever inspection is available.
+
+6. Verify dimensional buttons and shadows.
+
+7. Verify typography and spacing.
+
+8. Verify background textures.
+
+9. Verify animations and hover effects.
+
+10. Verify charts, tables and financial data.
+
+11. Verify mobile, tablet and desktop layouts.
+
+12. Run available build and TypeScript checks.
+
+13. Check for new browser console errors.
+
+14. Verify existing tests.
+
+15. Correct all newly introduced defects.
+
+16. Ensure that existing functional behaviour is preserved.
+
+Do not report successful tests that were not actually run.
+
+============================================================
+22. MANDATORY EXECUTION RULES
+============================================================
+
+- Directly modify my existing application files.
+- Complete the actual implementation.
+- Do not provide only an explanation.
+- Do not create a separate demonstration application.
+- Do not create another project.
+- Do not replace my application with a static mockup.
+- Do not redesign only the homepage.
+- Do not leave other modules with the previous styling.
+- Do not introduce unrelated features.
+- Do not use arbitrary generic dashboard templates.
+- Do not use excessive glassmorphism.
+- Do not use excessive neon effects.
+- Do not introduce unrelated colour palettes.
+- Do not use placeholder financial data.
+- Do not delete existing working functionality.
+- Preserve existing user modifications.
+- Do not deploy to production automatically.
+
+Complete the implementation in logical phases within
+the current Google AI Studio project.
+
+Continue through implementation, testing, debugging and
+visual refinement without asking for routine approvals.
+
+============================================================
+23. FINAL EXPECTED RESULT
+============================================================
+
+The completed Stock Intel application must visually resemble
+the GitDiagram reference website as closely as practical.
+
+The final interface must feature:
+
+- Beautiful soft lavender light mode
+- Elegant charcoal-purple dark mode
+- Fine textured backgrounds
+- Premium dimensional buttons
+- Layered realistic shadows
+- Soft elevated cards
+- Archivo typography
+- Smooth physical interactions
+- Beautiful pastel component groups
+- Consistent SVG icons
+- Professional financial charts
+- Crystal-clear financial tables
+- Responsive layouts
+- Smooth animations
+- Consistent visual styling across every page
+- Fully functioning existing application features
+
+The application should feel like Stock Intel was designed
+using the same visual design system as GitDiagram.
+
+After implementation, provide a concise summary of:
+
+- Files modified
+- Components redesigned
+- Design tokens implemented
+- Animations implemented
+- Tests performed
+- Functional verification results
+- Any remaining limitations
+
+START THE COMPLETE IMPLEMENTATION NOW.
+

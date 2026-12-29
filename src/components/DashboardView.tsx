@@ -97,11 +97,11 @@ export function DashboardView({
     events.some((e) => e.quoteSource === 'market') ||
     Object.values(resolvedQuotes).some((q) => q.source === 'market');
   const quoteSummaryLabel = smartApiConnected
-    ? 'Live · Angel One LTP (15s)'
+    ? 'Live · Angel One LTP (5s)'
     : hasMarketQuotes
     ? quoteTradeDate
-      ? `Market · NSE/BSE · ${formatShortTradeDate(quoteTradeDate)} (15s)`
-      : 'Market · NSE/BSE (15s)'
+      ? `Market · NSE/BSE · ${formatShortTradeDate(quoteTradeDate)} (5s)`
+      : 'Market · NSE/BSE (5s)'
     : quoteTradeDate
     ? `NSE/BSE EOD · ${formatShortTradeDate(quoteTradeDate)}`
     : 'Loading exchange CMP...';
@@ -184,7 +184,7 @@ export function DashboardView({
           <button
             type="button"
             onClick={() => onNavigate('assistant')}
-            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold e6-card rounded-[12px] text-[var(--e6-ink)] hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold e6-card rounded-[12px] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Ask Assistant
           </button>

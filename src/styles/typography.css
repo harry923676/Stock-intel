@@ -1,0 +1,39 @@
+/* Archivo variable typography and tabular financial numeral rules */
+
+html,
+body {
+  background-color: var(--e6-table);
+  background-image: var(--e6-ambient), var(--e6-grain);
+  color: var(--e6-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-body-size);
+  font-weight: var(--text-body-weight);
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color var(--dur-theme) var(--ease-tactile), color var(--dur-theme) var(--ease-tactile);
+}
+
+.dark body {
+  letter-spacing: 0.006em;
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-display {
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+main h1 {
+  font-size: clamp(1.45rem, 1.15rem + 0.9vw, var(--text-heading-size));
+  font-weight: var(--text-heading-weight);
+  letter-spacing: var(--text-heading-tracking);
+  font-variation-settings: "wdth" 104;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

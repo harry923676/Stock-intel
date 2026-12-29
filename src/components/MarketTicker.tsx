@@ -1,5 +1,7 @@
+import { useMemo } from 'react';
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import type { MarketIndex } from '../types/market';
+import { usePriceFlashMap } from '../hooks/usePriceFlash';
 
 interface MarketTickerProps {
   indices: MarketIndex[];
@@ -12,6 +14,14 @@ export function MarketTicker({ indices, isLive = false, onConnectBroker }: Marke
   const hasRealNonLiveFeed =
     !isLive &&
     (hasNseLive || indices.some((i) => i.status === 'NSE EOD' || i.status === 'Delayed' || i.status === 'Market'));
+
+  const priceMap = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const item of indices) out[item.id] = item.value;
+    return out;
+  }, [indices]);
+
+  const flashes = usePriceFlashMap(priceMap);
 
   return (
     <section
@@ -57,10 +67,13 @@ export function MarketTicker({ indices, isLive = false, onConnectBroker }: Marke
         </div>
         {indices.map((item) => {
           const isUp = item.changePct >= 0;
+          const flash = flashes[item.id];
           return (
             <div
               key={item.id}
-              className="flex items-center gap-2 px-3.5 py-2 shrink-0 whitespace-nowrap"
+              className={`flex items-center gap-2 px-3.5 py-2 shrink-0 whitespace-nowrap transition-colors ${
+                flash === 'up' ? 'e6-flash-up' : flash === 'down' ? 'e6-flash-down' : ''
+              }`}
             >
               <span className="text-[11px] font-medium text-[var(--e6-ink-2)]">
                 {item.symbol}

@@ -193,7 +193,7 @@ export function NewsDeskView({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] whitespace-nowrap cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>CSV</span>
@@ -201,7 +201,7 @@ export function NewsDeskView({
           <button
             type="button"
             onClick={() => window.print()}
-            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] whitespace-nowrap cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Print PDF</span>
@@ -254,7 +254,7 @@ export function NewsDeskView({
             className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
               verifiedOnly
                 ? 'e6-key border-0'
-                : 'border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:bg-slate-50 dark:hover:bg-slate-800'
+                : 'border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:bg-[var(--e6-pocket)]'
             }`}
           >
             Verified Only
@@ -264,8 +264,8 @@ export function NewsDeskView({
             onClick={() => setWithheldOnly(!withheldOnly)}
             className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
               withheldOnly
-                ? 'bg-amber-600 border-amber-600 text-white'
-                : 'border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:bg-slate-50 dark:hover:bg-slate-800'
+                ? 'bg-[var(--si-warn-soft)] border-[var(--si-warn)] text-[var(--si-warn)]'
+                : 'border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:bg-[var(--e6-pocket)]'
             }`}
           >
             Withheld Only
@@ -276,7 +276,7 @@ export function NewsDeskView({
             className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
               watchlistOnly
                 ? 'e6-key border-0'
-                : 'border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:bg-slate-50 dark:hover:bg-slate-800'
+                : 'border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:bg-[var(--e6-pocket)]'
             }`}
           >
             Watchlist Stocks
@@ -536,7 +536,7 @@ export function NewsDeskView({
                 type="button"
                 aria-label="Close verifier dialog"
                 onClick={() => setVerifierOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[var(--e6-muted)] hover:text-[var(--e6-ink)] hover:bg-[var(--e6-well)] transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>

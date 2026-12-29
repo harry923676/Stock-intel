@@ -1,0 +1,56 @@
+/* Elevated pearl and pastel card system */
+
+.e6-card {
+  color: var(--e6-ink);
+  --e6-side: color-mix(in srgb, var(--e6-tile-bot), rgb(var(--e6-shade)) 13%);
+  background: linear-gradient(160deg, var(--e6-tile-top), var(--e6-tile-bot));
+  box-shadow:
+    inset 0 1px 0 var(--e6-lip),
+    0 0 0 1px var(--e6-edge),
+    0 2.5px 0 0 var(--e6-side),
+    0 2.5px 0 1px var(--e6-edge),
+    0 4px 3px rgba(var(--e6-shade), calc(0.08 * var(--e6-shade-a))),
+    0 10px 20px -8px rgba(var(--e6-shade), calc(0.12 * var(--e6-shade-a)));
+  border-radius: var(--radius-card);
+  transition:
+    transform var(--dur-card) var(--ease-tactile),
+    box-shadow var(--dur-card) var(--ease-tactile),
+    border-color var(--dur-color) ease;
+}
+
+.e6-card-interactive:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 var(--e6-lip),
+    0 0 0 1px color-mix(in srgb, var(--e6-inlay) 32%, var(--e6-edge)),
+    0 3.5px 0 0 var(--e6-side),
+    0 3.5px 0 1px var(--e6-edge),
+    0 6px 6px rgba(var(--e6-shade), calc(0.1 * var(--e6-shade-a))),
+    0 14px 24px -10px rgba(var(--e6-shade), calc(0.16 * var(--e6-shade-a)));
+}
+
+.e6-card-sage {
+  background: linear-gradient(160deg, var(--e6-t-sage-top), var(--e6-t-sage-bot));
+  --e6-side: color-mix(in srgb, var(--e6-t-sage-bot), rgb(var(--e6-shade)) 13%);
+}
+
+.e6-card-rose {
+  background: linear-gradient(160deg, var(--e6-t-rose-top), var(--e6-t-rose-bot));
+  --e6-side: color-mix(in srgb, var(--e6-t-rose-bot), rgb(var(--e6-shade)) 13%);
+}
+
+.e6-card-indigo,
+.e6-card-lavender {
+  background: linear-gradient(160deg, var(--e6-t-indigo-top), var(--e6-t-indigo-bot));
+  --e6-side: color-mix(in srgb, var(--e6-t-indigo-bot), rgb(var(--e6-shade)) 13%);
+}
+
+.e6-card-amber {
+  background: linear-gradient(160deg, var(--e6-t-amber-top), var(--e6-t-amber-bot));
+  --e6-side: color-mix(in srgb, var(--e6-t-amber-bot), rgb(var(--e6-shade)) 13%);
+}
+
+.e6-card-teal {
+  background: linear-gradient(160deg, var(--e6-t-teal-top), var(--e6-t-teal-bot));
+  --e6-side: color-mix(in srgb, var(--e6-t-teal-bot), rgb(var(--e6-shade)) 13%);
+}

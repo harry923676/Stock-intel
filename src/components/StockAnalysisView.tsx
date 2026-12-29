@@ -179,7 +179,7 @@ export function StockAnalysisView({
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             <span>Back</span>
@@ -213,7 +213,7 @@ export function StockAnalysisView({
                 tradeDate: event.quoteDate || '',
               })
             }
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] cursor-pointer"
           >
             {inWatchlist ? (
               <BookmarkCheck className="w-4 h-4 text-[var(--si-pos)]" aria-hidden="true" />
@@ -470,7 +470,7 @@ export function StockAnalysisView({
                       {hasReal52W ? ' · Exchange' : ''}
                     </span>
                   </div>
-                  <div className="relative h-2 rounded-full bg-slate-200 dark:bg-slate-800">
+                  <div className="relative h-2 rounded-full bg-[var(--e6-well)]">
                     <div
                       className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[var(--e6-key)] border-2 border-[var(--e6-tile-top)]"
                       style={{ left: `${range52Pos}%` }}
@@ -489,7 +489,7 @@ export function StockAnalysisView({
                       <span className="text-[var(--e6-ink-2)]">{item.label}</span>
                       <span className="font-mono font-semibold tabular-nums text-[var(--e6-ink)]">{item.val}</span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-[var(--e6-well)] overflow-hidden">
                       <div
                         className={`h-full rounded-full ${item.val >= 70 ? 'bg-[var(--si-pos)]' : item.val >= 40 ? 'bg-[var(--si-warn)]' : 'bg-[var(--si-neg)]'}`}
                         style={{ width: `${item.val}%` }}

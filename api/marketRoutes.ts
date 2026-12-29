@@ -37,9 +37,9 @@ const NSE_CSV_HEADERS = {
 const SAFE_SYMBOL_RE = /^[A-Z0-9&-]{1,24}$/;
 const SAFE_YAHOO_RE = /^[\^A-Z0-9=&.-]{1,32}$/;
 
-const INDEX_CACHE_TTL_MS = 14_000;
+const INDEX_CACHE_TTL_MS = 10_000;
 const NSE_INDEX_CSV_TTL_MS = 15 * 60 * 1000;
-const QUOTE_ITEM_TTL_MS = 14_000;
+const QUOTE_ITEM_TTL_MS = 10_000;
 const HISTORY_CACHE_TTL_MS = 120_000;
 
 interface CachedEntry<T> {

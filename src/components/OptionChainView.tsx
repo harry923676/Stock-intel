@@ -84,9 +84,9 @@ function scoreColorClass(score: number): string {
 }
 
 function barFillClass(tone: 'positive' | 'neutral' | 'warning'): string {
-  if (tone === 'positive') return 'bg-emerald-500';
-  if (tone === 'neutral') return 'bg-amber-500';
-  return 'bg-red-500';
+  if (tone === 'positive') return 'bg-[var(--si-pos)]';
+  if (tone === 'neutral') return 'bg-[var(--si-warn)]';
+  return 'bg-[var(--si-neg)]';
 }
 
 function shortBuildup(b: OiBuildup): string {
@@ -264,24 +264,24 @@ export function OptionChainView({
     void loadChain(symbol, expiry, false, false);
   }, [symbol, expiry, loadChain]);
 
-  // Auto-refresh option chain & spot every 15 seconds while open and tab visible
+  // Auto-refresh option chain & spot every 5 seconds while open and tab visible
   useEffect(() => {
     if (!autoRefresh) return;
+    let active = true;
+    let inFlight = false;
     const tick = () => {
-      if (document.visibilityState === 'visible') {
-        void loadChain(symbol, expiry, false, true);
-      }
+      if (document.visibilityState !== 'visible' || inFlight) return;
+      inFlight = true;
+      void loadChain(symbol, expiry, false, true).finally(() => {
+        if (active) inFlight = false;
+      });
     };
-    const timer = window.setInterval(tick, 15_000);
-    const onVis = () => {
-      if (document.visibilityState === 'visible') {
-        void loadChain(symbol, expiry, false, true);
-      }
-    };
-    document.addEventListener('visibilitychange', onVis);
+    const timer = window.setInterval(tick, 5_000);
+    document.addEventListener('visibilitychange', tick);
     return () => {
+      active = false;
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVis);
+      document.removeEventListener('visibilitychange', tick);
     };
   }, [autoRefresh, symbol, expiry, loadChain]);
 
@@ -410,17 +410,17 @@ export function OptionChainView({
               type="button"
               onClick={() => setAutoRefresh((v) => !v)}
               aria-pressed={autoRefresh}
-              className={`min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border whitespace-nowrap cursor-pointer ${
+              className={`min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-[11px] border whitespace-nowrap cursor-pointer transition-colors ${
                 autoRefresh
-                  ? 'border-emerald-500/40 bg-[var(--si-pos-soft)] text-[var(--si-pos)]'
+                  ? 'border-[color-mix(in_srgb,var(--si-pos)_38%,transparent)] bg-[var(--si-pos-soft)] text-[var(--si-pos)]'
                   : 'border-[var(--e6-edge)] text-[var(--e6-muted)]'
               }`}
             >
               <span
-                className={`w-1.5 h-1.5 rounded-full ${autoRefresh ? 'bg-emerald-500' : 'bg-slate-400'}`}
+                className={autoRefresh ? 'e6-led-sage' : 'e6-led'}
                 aria-hidden="true"
               />
-              <span>Auto · 15s</span>
+              <span>Auto · 5s</span>
             </button>
             <button
               type="button"
@@ -1116,7 +1116,7 @@ export function OptionChainView({
             {/* Desktop Table */}
             <div className="hidden md:block overflow-x-auto max-h-[560px] overflow-y-auto thin-scroll">
               <table className="w-full text-xs border-collapse">
-                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[var(--e6-pocket)] border-b border-[var(--e6-edge)] text-[11px] font-semibold text-[var(--e6-muted)]">
+                <thead className="sticky top-0 z-10 e6-table-header text-[11px] font-semibold text-[var(--e6-muted)]">
                   <tr>
                     <th className="py-2.5 px-2 text-right">OI</th>
                     <th className="py-2.5 px-2 text-right">Chg OI</th>
@@ -1129,7 +1129,7 @@ export function OptionChainView({
                     )}
                     <th className="py-2.5 px-2 text-right">IV%</th>
                     <th className="py-2.5 px-2 text-right">CE LTP</th>
-                    <th className="py-2.5 px-3 text-center bg-slate-100/80 dark:bg-[var(--e6-well)] text-[var(--e6-ink)]">
+                    <th className="py-2.5 px-3 text-center e6-strike-col">
                       Strike
                     </th>
                     <th className="py-2.5 px-2 text-left">PE LTP</th>
@@ -1192,7 +1192,7 @@ export function OptionChainView({
                           ) : '—'}
                         </td>
 
-                        <td className="px-3 text-center bg-slate-100/80 dark:bg-[var(--e6-well)] font-bold text-[var(--e6-ink)] whitespace-nowrap">
+                        <td className="px-3 text-center e6-strike-col font-bold whitespace-nowrap">
                           <span>{fmtStrike(row.strike)}</span>
                           {(row.isAtm || row.isCallWall || row.isPutWall || row.isMaxPain) && (
                             <span className="block text-[9px] font-sans font-semibold tracking-wide text-[var(--e6-muted)]">
@@ -1251,7 +1251,7 @@ export function OptionChainView({
             <div className="md:hidden divide-y divide-slate-100 dark:divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]/60 font-mono tabular-nums text-xs">
               {mobileSide === 'both' ? (
                 <>
-                  <div className="grid grid-cols-[1fr_auto_1fr] px-3 py-2 bg-slate-50 dark:bg-[var(--e6-pocket)] text-[10px] font-sans font-semibold text-[var(--e6-muted)]">
+                  <div className="grid grid-cols-[1fr_auto_1fr] px-3 py-2 bg-[var(--e6-pocket)] text-[10px] font-sans font-semibold text-[var(--e6-muted)]">
                     <span>CE LTP / OI</span>
                     <span className="text-center">Strike</span>
                     <span className="text-right">PE LTP / OI</span>
@@ -1298,7 +1298,7 @@ export function OptionChainView({
                 </>
               ) : (
                 <>
-                  <div className="grid grid-cols-4 px-3 py-2 bg-slate-50 dark:bg-[var(--e6-pocket)] text-[10px] font-sans font-semibold text-[var(--e6-muted)]">
+                  <div className="grid grid-cols-4 px-3 py-2 bg-[var(--e6-pocket)] text-[10px] font-sans font-semibold text-[var(--e6-muted)]">
                     <span>Strike</span>
                     <span className="text-right">LTP</span>
                     <span className="text-right">OI / Δ</span>
@@ -1430,11 +1430,11 @@ function StrikeDetailModal({
       aria-modal="true"
       aria-label={`Strike ${fmtStrike(row.strike)} details`}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0d0a12]/65 backdrop-blur-sm p-0 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-2xl max-h-[88vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--e6-edge)] bg-[var(--e6-tile-top)] p-5 space-y-4 thin-scroll"
+        className="w-full sm:max-w-2xl max-h-[88vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--e6-edge)] bg-[var(--e6-tile-top)] p-5 space-y-4 thin-scroll e6-pop-in"
       >
         <div className="flex items-start justify-between gap-3">
           <div>

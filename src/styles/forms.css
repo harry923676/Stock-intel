@@ -1,0 +1,27 @@
+/* Soft recessed form inputs, selects, and focus rings */
+
+.e6-input {
+  color: var(--e6-ink);
+  background: var(--e6-well);
+  box-shadow:
+    inset 0 2px 3px rgba(var(--e6-shade), calc(0.13 * var(--e6-shade-a))),
+    inset 0 0 0 1px rgba(var(--e6-shade), 0.07),
+    0 1px 0 var(--e6-lip);
+  border: 0;
+  border-radius: var(--radius-input);
+  outline: none;
+  transition: box-shadow var(--dur-color) var(--ease-tactile), background-color var(--dur-color) ease;
+}
+
+.e6-input::placeholder {
+  color: var(--e6-faint);
+  opacity: 1;
+}
+
+.e6-input:focus {
+  box-shadow:
+    inset 0 2px 3px rgba(var(--e6-shade), calc(0.12 * var(--e6-shade-a))),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--e6-inlay) 78%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--e6-inlay) 16%, transparent),
+    0 1px 0 var(--e6-lip);
+}

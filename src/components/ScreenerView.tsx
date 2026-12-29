@@ -317,13 +317,30 @@ export function ScreenerView({
       setLiveOverlay({});
       return;
     }
-    void fetchVisibleLiveQuotes();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void fetchVisibleLiveQuotes();
+    let active = true;
+    let inFlight = false;
+    const run = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        await fetchVisibleLiveQuotes();
+      } finally {
+        if (active) inFlight = false;
       }
-    }, 15_000);
-    return () => window.clearInterval(timer);
+    };
+    void run();
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        void run();
+      }
+    };
+    const timer = window.setInterval(tick, 5_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [smartApiConnected, user, visibleSymbolsKey, fetchVisibleLiveQuotes]);
 
   const displayItems = useMemo(
@@ -430,7 +447,7 @@ export function ScreenerView({
                 </span>
                 {smartApiConnected && (
                   <span className="ml-2 font-mono text-[var(--si-pos)] font-medium whitespace-nowrap">
-                    · Live SmartAPI 15s overlay
+                    · Live SmartAPI 5s overlay
                   </span>
                 )}
               </>
@@ -835,7 +852,7 @@ export function ScreenerView({
           <button
             type="button"
             onClick={() => void fetchStocks(true)}
-            className="min-h-[36px] px-3 text-xs font-semibold rounded-lg border border-red-500/40 hover:bg-[var(--si-neg-soft)] cursor-pointer self-start"
+            className="min-h-[36px] px-3 text-xs font-semibold rounded-lg border border-[color-mix(in_srgb,var(--si-neg)_40%,transparent)] hover:bg-[var(--si-neg-soft)] transition-colors cursor-pointer self-start"
           >
             Retry
           </button>
@@ -1339,7 +1356,7 @@ function StockSnapshotModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0d0a12]/65 backdrop-blur-sm p-0 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -1347,7 +1364,7 @@ function StockSnapshotModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-xl max-h-[88vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--e6-edge)] bg-[var(--e6-tile-top)] p-5 space-y-4 thin-scroll"
+        className="w-full sm:max-w-xl max-h-[88vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--e6-edge)] bg-[var(--e6-tile-top)] p-5 space-y-4 thin-scroll e6-pop-in"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -1405,10 +1422,10 @@ function StockSnapshotModal({
               <span>Day Range ({s.dayRangePct.toFixed(0)}%)</span>
               <span>High ₹{fmtNum(s.high)}</span>
             </div>
-            <div className="relative h-2 rounded-full bg-slate-200 dark:bg-[var(--e6-well)]">
+            <div className="relative h-2 rounded-full bg-[var(--e6-well)]">
               <div
                 className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-2 border-[var(--e6-tile-top)] ${
-                  pos ? 'bg-emerald-500' : neg ? 'bg-red-500' : 'bg-slate-400'
+                  pos ? 'bg-[var(--si-pos)]' : neg ? 'bg-[var(--si-neg)]' : 'bg-[var(--e6-faint)]'
                 }`}
                 style={{ left: `${s.dayRangePct}%` }}
               />
