@@ -142,16 +142,16 @@ export function DashboardView({
       {/* Page Intro Row */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-[#F8FAFC] text-balance">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--e6-ink)] text-balance">
             Indian Market Intelligence
           </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-[#94A3B8]">
+          <p className="mt-1 text-sm text-[var(--e6-ink-2)]">
             Verified catalyst tracking &amp; exchange CMP ·{' '}
             <span
               className={`font-mono text-xs tabular-nums ${
                 smartApiConnected
-                  ? 'text-emerald-600 dark:text-[#22C55E] font-medium'
-                  : 'text-slate-700 dark:text-slate-300'
+                  ? 'text-[var(--si-pos)] font-medium'
+                  : 'text-[var(--e6-ink-2)]'
               }`}
             >
               {quoteSummaryLabel}
@@ -162,7 +162,7 @@ export function DashboardView({
           <button
             type="button"
             onClick={() => onNavigate('screener')}
-            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold rounded-lg e6-key transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Screen All NSE/BSE
           </button>
@@ -172,7 +172,7 @@ export function DashboardView({
               onClick={onRefreshQuotes}
               disabled={quotesLoading}
               aria-label="Refresh stock prices"
-              className="min-h-[44px] sm:min-h-[38px] px-3 py-2 inline-flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:border-[#3B82F6] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[38px] px-3 py-2 inline-flex items-center gap-1.5 text-xs font-semibold e6-card rounded-[12px] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${quotesLoading ? 'animate-spin' : ''}`}
@@ -184,14 +184,14 @@ export function DashboardView({
           <button
             type="button"
             onClick={() => onNavigate('assistant')}
-            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold e6-card rounded-[12px] text-[var(--e6-ink)] hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Ask Assistant
           </button>
           <button
             type="button"
             onClick={() => onNavigate('news')}
-            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold e6-card rounded-[12px] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             News ({events.length})
           </button>
@@ -200,78 +200,78 @@ export function DashboardView({
 
       {/* Top KPI Strip (4 responsive cards, 1-level elevation) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#94A3B8] mb-2">
-            <span>Market Sentiment</span>
-            <span className="font-mono text-[11px]">{breadth.sourceLabel}</span>
+        <div className="e6-card p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2 text-xs text-[var(--e6-muted)] mb-2">
+            <span className="whitespace-nowrap">Market Sentiment</span>
+            <span className="font-mono text-[10px] truncate">{breadth.sourceLabel}</span>
           </div>
           <div className="flex items-baseline justify-between gap-2 mb-3">
-            <span className="font-display text-lg font-bold text-slate-900 dark:text-[#F8FAFC]">
+            <span className="font-display text-lg font-bold text-[var(--e6-ink)]">
               {breadth.sentimentLabel}
             </span>
             <span
               className={`font-mono text-sm font-semibold tabular-nums ${
                 breadth.sentimentScore >= 55
-                  ? 'text-emerald-600 dark:text-[#22C55E]'
+                  ? 'text-[var(--si-pos)]'
                   : breadth.sentimentScore >= 45
-                  ? 'text-amber-600 dark:text-[#F59E0B]'
-                  : 'text-red-600 dark:text-[#EF4444]'
+                  ? 'text-[var(--si-warn)]'
+                  : 'text-[var(--si-neg)]'
               }`}
             >
               {breadth.sentimentScore}/100
             </span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-[var(--e6-well)] overflow-hidden">
             <div
               className={`h-full rounded-full ${
                 breadth.sentimentScore >= 55
-                  ? 'bg-[#22C55E]'
+                  ? 'bg-[var(--si-pos)]'
                   : breadth.sentimentScore >= 45
-                  ? 'bg-[#F59E0B]'
-                  : 'bg-[#EF4444]'
+                  ? 'bg-[var(--si-warn)]'
+                  : 'bg-[var(--si-neg)]'
               }`}
               style={{ width: `${breadth.sentimentScore}%` }}
             />
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#94A3B8] mb-2">
-            <span>NSE/BSE Market Breadth</span>
-            <span className="font-mono tabular-nums">{breadth.total.toLocaleString('en-IN')} stocks</span>
+        <div className="e6-card p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2 text-xs text-[var(--e6-muted)] mb-2">
+            <span className="whitespace-nowrap">Market Breadth</span>
+            <span className="font-mono text-[11px] tabular-nums whitespace-nowrap">{breadth.total.toLocaleString('en-IN')} stocks</span>
           </div>
-          <div className="flex items-baseline gap-3 mb-3 font-mono text-sm tabular-nums">
-            <span className="font-semibold text-emerald-600 dark:text-[#22C55E]">
+          <div className="flex items-baseline flex-wrap gap-x-2.5 gap-y-0.5 mb-3 font-mono text-sm tabular-nums">
+            <span className="font-semibold text-[var(--si-pos)] whitespace-nowrap">
               {breadth.advancing.toLocaleString('en-IN')} Adv
             </span>
-            <span className="font-semibold text-red-600 dark:text-[#EF4444]">
+            <span className="font-semibold text-[var(--si-neg)] whitespace-nowrap">
               {breadth.declining.toLocaleString('en-IN')} Dec
             </span>
-            <span className="text-xs text-slate-500 dark:text-[#94A3B8]">
+            <span className="text-xs text-[var(--e6-muted)] whitespace-nowrap">
               {breadth.unchanged.toLocaleString('en-IN')} Flat
             </span>
           </div>
-          <div className="flex h-1.5 w-full rounded-full overflow-hidden bg-slate-200 dark:bg-slate-700">
-            <div className="bg-[#22C55E]" style={{ width: `${advPct}%` }} />
-            <div className="bg-[#EF4444]" style={{ width: `${decPct}%` }} />
+          <div className="flex h-1.5 w-full rounded-full overflow-hidden bg-[var(--e6-well)]">
+            <div className="bg-[var(--si-pos)]" style={{ width: `${advPct}%` }} />
+            <div className="bg-[var(--si-neg)]" style={{ width: `${decPct}%` }} />
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#94A3B8] mb-2">
+        <div className="e6-card p-4 sm:p-5">
+          <div className="flex items-center justify-between text-xs text-[var(--e6-muted)] mb-2">
             <span>Institutional Flows</span>
             <span>Illustrative (Cr)</span>
           </div>
           <div className="space-y-1.5 font-mono tabular-nums">
             <div className="flex items-center justify-between text-sm">
-              <span className="font-sans text-xs text-slate-600 dark:text-slate-300">FII Net</span>
-              <span className="font-semibold text-emerald-600 dark:text-[#22C55E]">
+              <span className="font-sans text-xs text-[var(--e6-ink-2)]">FII Net</span>
+              <span className="font-semibold text-[var(--si-pos)]">
                 +₹{DEMO_MARKET_BREADTH.fiiNetCr.toLocaleString('en-IN')}
               </span>
             </div>
             <div className="flex items-center justify-between text-sm">
-              <span className="font-sans text-xs text-slate-600 dark:text-slate-300">DII Net</span>
-              <span className="font-semibold text-emerald-600 dark:text-[#22C55E]">
+              <span className="font-sans text-xs text-[var(--e6-ink-2)]">DII Net</span>
+              <span className="font-semibold text-[var(--si-pos)]">
                 +₹{DEMO_MARKET_BREADTH.diiNetCr.toLocaleString('en-IN')}
               </span>
             </div>
@@ -281,19 +281,19 @@ export function DashboardView({
         <button
           type="button"
           onClick={() => onNavigate('performance')}
-          className="text-left rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5 hover:border-[#3B82F6]/60 transition-colors cursor-pointer"
+          className="text-left e6-card p-4 sm:p-5 hover:border-[var(--e6-inlay)]/60 transition-colors cursor-pointer"
         >
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#94A3B8] mb-2">
+          <div className="flex items-center justify-between text-xs text-[var(--e6-muted)] mb-2">
             <span>Forecast Track Record</span>
             <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
           </div>
           <div className="flex items-baseline gap-2 mb-1">
-            <span className="font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+            <span className="font-mono text-2xl font-bold tabular-nums text-[var(--e6-ink)]">
               {perf.directionalAccuracyPct !== null ? `${perf.directionalAccuracyPct}%` : 'N/A'}
             </span>
-            <span className="text-xs text-slate-500 dark:text-[#94A3B8]">direction accuracy</span>
+            <span className="text-xs text-[var(--e6-muted)]">direction accuracy</span>
           </div>
-          <p className="font-mono text-[11px] tabular-nums text-slate-600 dark:text-[#94A3B8]">
+          <p className="font-mono text-[11px] tabular-nums text-[var(--e6-ink-2)]">
             {perf.evaluatedCount} evaluated · {perf.withheldCount} withheld ({perf.withheldRatePct}%)
           </p>
         </button>
@@ -304,20 +304,20 @@ export function DashboardView({
         {/* Left: Primary Verified News Highlights */}
         <div className="lg:col-span-7 xl:col-span-8 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-[#F8FAFC]">
+            <h2 className="font-display text-lg font-bold text-[var(--e6-ink)]">
               High-Conviction Verified Catalysts
             </h2>
             <button
               type="button"
               onClick={() => onOpenNewsFilter({})}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#3B82F6] hover:underline whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--e6-accent)] hover:underline whitespace-nowrap cursor-pointer"
             >
               <span>Open Intelligence Desk</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] divide-y divide-slate-200 dark:divide-[#253249] overflow-hidden">
+          <div className="e6-card divide-y divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)] overflow-hidden">
             {events.slice(0, 6).map((ev) => {
               const isWithheld = ev.expectedPctLow === null;
               const maxAbs = Math.max(Math.abs(ev.expectedPctLow ?? 0), Math.abs(ev.expectedPctHigh ?? 0));
@@ -327,24 +327,24 @@ export function DashboardView({
                   key={ev.id}
                   type="button"
                   onClick={() => onSelectEvent(ev.id)}
-                  className="w-full text-left p-4 sm:p-5 hover:bg-slate-50 dark:hover:bg-[#1E293B]/60 transition-colors cursor-pointer"
+                  className="w-full text-left p-4 sm:p-5 hover:bg-[color-mix(in_srgb,var(--e6-ink)_3.5%,transparent)] transition-colors cursor-pointer"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-500 dark:text-[#94A3B8]">
-                      <span className="font-mono font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[var(--e6-muted)]">
+                      <span className="font-mono font-semibold text-[var(--e6-ink)]">
                         {ev.symbol}
                       </span>
                       {ev.quoteSource && ev.quoteSource !== 'none' && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
+                          <span className="font-mono tabular-nums font-medium text-[var(--e6-ink)]">
                             {formatINR(ev.currentPrice)}
                           </span>
                           <span
                             className={`font-mono tabular-nums ${
                               ev.dayChangePct >= 0
-                                ? 'text-emerald-600 dark:text-[#22C55E]'
-                                : 'text-red-600 dark:text-[#EF4444]'
+                                ? 'text-[var(--si-pos)]'
+                                : 'text-[var(--si-neg)]'
                             }`}
                           >
                             {ev.dayChangePct >= 0 ? '+' : ''}
@@ -362,30 +362,30 @@ export function DashboardView({
                     <VerificationLabel status={ev.verificationStatus} />
                   </div>
 
-                  <h3 className="font-display text-sm sm:text-base font-semibold text-slate-900 dark:text-[#F8FAFC] leading-snug">
+                  <h3 className="font-display text-sm sm:text-base font-semibold text-[var(--e6-ink)] leading-snug">
                     {ev.headline}
                   </h3>
 
                   <div className="mt-3 grid grid-cols-2 sm:grid-cols-[0.8fr_1.1fr_0.8fr_1.3fr] gap-3 text-xs items-start">
                     <div>
-                      <span className="block text-[11px] text-slate-500 dark:text-[#94A3B8]">Direction</span>
+                      <span className="block text-[11px] text-[var(--e6-muted)]">Direction</span>
                       <DirectionLabel direction={ev.impactDirection} />
                     </div>
                     <div>
-                      <span className="block text-[11px] text-slate-500 dark:text-[#94A3B8]">Est. Move</span>
-                      <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-[#F8FAFC] whitespace-nowrap">
+                      <span className="block text-[11px] text-[var(--e6-muted)]">Est. Move</span>
+                      <span className="font-mono font-semibold tabular-nums text-[var(--e6-ink)] whitespace-nowrap">
                         {isWithheld
                           ? 'Withheld'
                           : `${formatSignedPct(ev.expectedPctLow, 1)} to ${formatSignedPct(ev.expectedPctHigh, 1)}`}
                       </span>
                     </div>
                     <div>
-                      <span className="block text-[11px] text-slate-500 dark:text-[#94A3B8]">Severity</span>
-                      <span className="font-medium text-slate-700 dark:text-slate-300">{severity}</span>
+                      <span className="block text-[11px] text-[var(--e6-muted)]">Severity</span>
+                      <span className="font-medium text-[var(--e6-ink-2)]">{severity}</span>
                     </div>
                     <div className="min-w-0">
-                      <span className="block text-[11px] text-slate-500 dark:text-[#94A3B8]">Priced-In</span>
-                      <span className="text-slate-700 dark:text-slate-300 leading-tight block">{ev.pricedInStatus}</span>
+                      <span className="block text-[11px] text-[var(--e6-muted)]">Priced-In</span>
+                      <span className="text-[var(--e6-ink-2)] leading-tight block">{ev.pricedInStatus}</span>
                     </div>
                   </div>
                 </button>
@@ -397,31 +397,31 @@ export function DashboardView({
         {/* Right: Sector Heatmap + Withheld Alert + Watchlist Snapshot */}
         <div className="lg:col-span-5 xl:col-span-4 space-y-6">
           {/* Sector Impact Heatmap */}
-          <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5">
+          <div className="e6-card p-4 sm:p-5">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="font-display text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+              <h2 className="font-display text-base font-bold text-[var(--e6-ink)]">
                 Sector Impact Heatmap
               </h2>
-              <span className="text-[11px] text-slate-500 dark:text-[#94A3B8]">Click to filter</span>
+              <span className="text-[11px] text-[var(--e6-muted)]">Click to filter</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               {sectorHeatmap.map((sec) => {
                 const bgTone =
                   sec.impactScore >= 40
-                    ? 'bg-emerald-500/12 dark:bg-[#22C55E]/15 border-emerald-500/30 hover:bg-emerald-500/20'
+                    ? 'bg-[var(--si-pos-soft)] border-[color-mix(in_srgb,var(--si-pos)_30%,transparent)] hover:brightness-95'
                     : sec.impactScore <= -40
-                    ? 'bg-red-500/12 dark:bg-[#EF4444]/15 border-red-500/30 hover:bg-red-500/20'
-                    : 'bg-slate-100 dark:bg-[#111827] border-slate-200 dark:border-[#253249] hover:border-slate-400';
+                    ? 'bg-[var(--si-neg-soft)] border-[color-mix(in_srgb,var(--si-neg)_30%,transparent)] hover:brightness-95'
+                    : 'bg-[var(--e6-pocket)] border-[var(--e6-edge)] hover:border-[var(--e6-inlay)]';
                 const numTone =
                   sec.impactScore >= 20
-                    ? 'text-emerald-700 dark:text-[#22C55E]'
+                    ? 'text-[var(--si-pos)]'
                     : sec.impactScore <= -20
-                    ? 'text-red-700 dark:text-[#EF4444]'
-                    : 'text-slate-600 dark:text-[#94A3B8]';
+                    ? 'text-[var(--si-neg)]'
+                    : 'text-[var(--e6-ink-2)]';
                 const pctTone =
                   sec.dayChangePct >= 0
-                    ? 'text-emerald-700 dark:text-[#22C55E]'
-                    : 'text-red-600 dark:text-[#EF4444]';
+                    ? 'text-[var(--si-pos)]'
+                    : 'text-[var(--si-neg)]';
                 return (
                   <button
                     key={sec.sector}
@@ -429,7 +429,7 @@ export function DashboardView({
                     onClick={() => onOpenNewsFilter({ sector: sec.sector })}
                     className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${bgTone}`}
                   >
-                    <p className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+                    <p className="text-xs font-semibold text-[var(--e6-ink)] truncate">
                       {sec.sector}
                     </p>
                     <div className="mt-1.5 flex items-baseline justify-between gap-1 font-mono tabular-nums">
@@ -448,8 +448,8 @@ export function DashboardView({
           </div>
 
           {/* Sector Bar Visualization */}
-          <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5">
-            <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] mb-3">
+          <div className="e6-card p-4 sm:p-5">
+            <h3 className="font-display text-sm font-semibold text-[var(--e6-ink)] mb-3">
               Sector Score Comparison (-100 to +100)
             </h3>
             <div className="h-44 w-full">
@@ -460,26 +460,26 @@ export function DashboardView({
                     type="category"
                     dataKey="leadingStock"
                     width={86}
-                    tick={{ fontSize: 11, fill: '#94A3B8' }}
+                    tick={{ fontSize: 11, fill: 'var(--si-chart-axis)' }}
                     axisLine={false}
                     tickLine={false}
                   />
-                  <ReferenceLine x={0} stroke="rgba(148,163,184,0.35)" />
+                  <ReferenceLine x={0} stroke="var(--si-chart-grid)" />
                   <Tooltip
                     formatter={(val) => [`${val} / 100`, 'Impact Score']}
                     contentStyle={{
-                      backgroundColor: '#111827',
-                      borderColor: '#253249',
+                      backgroundColor: 'var(--si-tooltip-bg)',
+                      borderColor: 'var(--si-tooltip-border)',
                       borderRadius: '8px',
                       fontSize: '12px',
-                      color: '#F8FAFC',
+                      color: 'var(--si-tooltip-text)',
                     }}
                   />
                   <Bar dataKey="impactScore" radius={[4, 4, 4, 4]}>
                     {sectorHeatmap.map((entry) => (
                       <Cell
                         key={entry.sector}
-                        fill={entry.impactScore >= 20 ? '#22C55E' : entry.impactScore <= -20 ? '#EF4444' : '#94A3B8'}
+                        fill={entry.impactScore >= 20 ? 'var(--si-pos)' : entry.impactScore <= -20 ? 'var(--si-neg)' : 'var(--e6-muted)'}
                       />
                     ))}
                   </Bar>
@@ -489,14 +489,14 @@ export function DashboardView({
           </div>
 
           {/* Withheld / High Uncertainty Gate */}
-          <div className="rounded-xl border border-amber-500/30 bg-amber-50/60 dark:bg-[#F59E0B]/8 p-4 sm:p-5">
+          <div className="e6-card e6-card-amber p-4 sm:p-5">
             <div className="flex items-start gap-2.5">
-              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-[#F59E0B]" aria-hidden="true" />
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[var(--si-warn)]" aria-hidden="true" />
               <div className="min-w-0 flex-1">
-                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">
+                <h3 className="font-display text-sm font-bold text-[var(--e6-ink)]">
                   Forecasts Withheld ({withheld.length})
                 </h3>
-                <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="mt-1 text-xs text-[var(--e6-ink-2)] leading-relaxed">
                   Unverified rumours and unconfirmed disclosures are blocked from numerical predictions.
                 </p>
                 {withheld.map((w) => (
@@ -504,13 +504,13 @@ export function DashboardView({
                     key={w.id}
                     type="button"
                     onClick={() => onSelectEvent(w.id)}
-                    className="mt-3 w-full text-left p-2.5 rounded-lg bg-white/80 dark:bg-[#111827] border border-amber-500/20 hover:border-amber-500/50 transition-colors cursor-pointer"
+                    className="mt-3 w-full text-left p-2.5 rounded-lg bg-white/80 dark:bg-[var(--e6-slab)] border border-amber-500/20 hover:border-amber-500/50 transition-colors cursor-pointer"
                   >
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono font-semibold text-slate-900 dark:text-[#F8FAFC]">{w.symbol}</span>
-                      <span className="text-amber-700 dark:text-[#F59E0B] font-medium">Gate Blocked</span>
+                      <span className="font-mono font-semibold text-[var(--e6-ink)]">{w.symbol}</span>
+                      <span className="text-[var(--si-warn)] font-medium">Gate Blocked</span>
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-600 dark:text-[#94A3B8] truncate">{w.headline}</p>
+                    <p className="mt-0.5 text-xs text-[var(--e6-ink-2)] truncate">{w.headline}</p>
                   </button>
                 ))}
               </div>
@@ -521,14 +521,14 @@ export function DashboardView({
 
       {/* Benefited vs Affected 2-Column Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5">
+        <div className="e6-card p-4 sm:p-5">
           <div className="flex items-center gap-2 mb-4">
-            <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-[#22C55E]" aria-hidden="true" />
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+            <TrendingUp className="w-4 h-4 text-[var(--si-pos)]" aria-hidden="true" />
+            <h2 className="font-display text-base font-bold text-[var(--e6-ink)]">
               Top Potentially Benefited
             </h2>
           </div>
-          <div className="divide-y divide-slate-200 dark:divide-[#253249]">
+          <div className="divide-y divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]">
             {benefited.map((ev) => (
               <button
                 key={ev.id}
@@ -538,18 +538,18 @@ export function DashboardView({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-baseline gap-2 min-w-0">
-                    <span className="font-mono text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">{ev.symbol}</span>
-                    <span className="font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300">
+                    <span className="font-mono text-sm font-bold text-[var(--e6-ink)]">{ev.symbol}</span>
+                    <span className="font-mono text-xs tabular-nums text-[var(--e6-ink-2)]">
                       {ev.quoteSource && ev.quoteSource !== 'none' ? formatINR(ev.currentPrice) : '—'}
                     </span>
                     {ev.quoteSource && ev.quoteSource !== 'none' && (
                       <span
                         className={`text-[10px] font-mono hidden sm:inline ${
                           ev.quoteSource === 'live'
-                            ? 'text-emerald-600 dark:text-[#22C55E]'
+                            ? 'text-[var(--si-pos)]'
                             : ev.quoteSource === 'market'
-                            ? 'text-sky-600 dark:text-[#38BDF8]'
-                            : 'text-slate-400 dark:text-[#64748B]'
+                            ? 'text-[var(--e6-accent)]'
+                            : 'text-[var(--e6-faint)]'
                         }`}
                       >
                         {formatQuoteBadge({
@@ -563,7 +563,7 @@ export function DashboardView({
                       </span>
                     )}
                   </div>
-                  <span className="inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums text-emerald-600 dark:text-[#22C55E] shrink-0">
+                  <span className="inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--si-pos)] shrink-0">
                     <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                     {formatSignedPct(ev.expectedPctLow, 1)} to {formatSignedPct(ev.expectedPctHigh, 1)}
                   </span>
@@ -574,14 +574,14 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5">
+        <div className="e6-card p-4 sm:p-5">
           <div className="flex items-center gap-2 mb-4">
-            <TrendingDown className="w-4 h-4 text-red-600 dark:text-[#EF4444]" aria-hidden="true" />
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+            <TrendingDown className="w-4 h-4 text-[var(--si-neg)]" aria-hidden="true" />
+            <h2 className="font-display text-base font-bold text-[var(--e6-ink)]">
               Top Potentially Affected
             </h2>
           </div>
-          <div className="divide-y divide-slate-200 dark:divide-[#253249]">
+          <div className="divide-y divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]">
             {affected.map((ev) => (
               <button
                 key={ev.id}
@@ -591,18 +591,18 @@ export function DashboardView({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-baseline gap-2 min-w-0">
-                    <span className="font-mono text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">{ev.symbol}</span>
-                    <span className="font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300">
+                    <span className="font-mono text-sm font-bold text-[var(--e6-ink)]">{ev.symbol}</span>
+                    <span className="font-mono text-xs tabular-nums text-[var(--e6-ink-2)]">
                       {ev.quoteSource && ev.quoteSource !== 'none' ? formatINR(ev.currentPrice) : '—'}
                     </span>
                     {ev.quoteSource && ev.quoteSource !== 'none' && (
                       <span
                         className={`text-[10px] font-mono hidden sm:inline truncate ${
                           ev.quoteSource === 'live'
-                            ? 'text-emerald-600 dark:text-[#22C55E]'
+                            ? 'text-[var(--si-pos)]'
                             : ev.quoteSource === 'market'
-                            ? 'text-sky-600 dark:text-[#38BDF8]'
-                            : 'text-slate-400 dark:text-[#64748B]'
+                            ? 'text-[var(--e6-accent)]'
+                            : 'text-[var(--e6-faint)]'
                         }`}
                       >
                         {formatQuoteBadge({
@@ -616,7 +616,7 @@ export function DashboardView({
                       </span>
                     )}
                   </div>
-                  <span className="inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums text-red-600 dark:text-[#EF4444] shrink-0">
+                  <span className="inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--si-neg)] shrink-0">
                     <ArrowDownRight className="w-3.5 h-3.5" aria-hidden="true" />
                     {formatSignedPct(ev.expectedPctLow, 1)} to {formatSignedPct(ev.expectedPctHigh, 1)}
                   </span>
@@ -630,32 +630,32 @@ export function DashboardView({
 
       {/* Bottom Split: Upcoming Catalysts & Personal Watchlist */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5">
+        <div className="e6-card p-4 sm:p-5">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <CalendarDays className="w-4 h-4 text-[#3B82F6]" aria-hidden="true" />
-              <h2 className="font-display text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+              <CalendarDays className="w-4 h-4 text-[var(--e6-accent)]" aria-hidden="true" />
+              <h2 className="font-display text-base font-bold text-[var(--e6-ink)]">
                 Upcoming Catalysts
               </h2>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('calendar')}
-              className="text-xs font-medium text-[#3B82F6] hover:underline cursor-pointer"
+              className="text-xs font-medium text-[var(--e6-accent)] hover:underline cursor-pointer"
             >
               Full Calendar
             </button>
           </div>
-          <div className="divide-y divide-slate-200 dark:divide-[#253249]">
+          <div className="divide-y divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]">
             {DEMO_CALENDAR_EVENTS.slice(0, 4).map((cal) => (
               <div key={cal.id} className="py-2.5 flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-900 dark:text-[#F8FAFC] truncate">{cal.title}</p>
-                  <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                  <p className="text-sm font-medium text-[var(--e6-ink)] truncate">{cal.title}</p>
+                  <p className="text-xs text-[var(--e6-muted)]">
                     {cal.category} · {cal.dateStatus}
                   </p>
                 </div>
-                <span className="font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                <span className="font-mono text-xs tabular-nums text-[var(--e6-ink-2)] shrink-0">
                   {formatDateDDMMMYYYY(cal.date, timeZone)}
                 </span>
               </div>
@@ -663,26 +663,26 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 sm:p-5">
+        <div className="e6-card p-4 sm:p-5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+            <h2 className="font-display text-base font-bold text-[var(--e6-ink)]">
               Watchlist Snapshot
             </h2>
             <button
               type="button"
               onClick={() => onNavigate('watchlist')}
-              className="text-xs font-medium text-[#3B82F6] hover:underline cursor-pointer"
+              className="text-xs font-medium text-[var(--e6-accent)] hover:underline cursor-pointer"
             >
               Manage
             </button>
           </div>
           {watchlistSymbols.length === 0 ? (
-            <div className="py-6 text-center text-sm text-slate-500 dark:text-[#94A3B8]">
+            <div className="py-6 text-center text-sm text-[var(--e6-muted)]">
               <AlertTriangle className="w-5 h-5 mx-auto mb-2 opacity-60" aria-hidden="true" />
               <p>No stocks in your watchlist yet.</p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-200 dark:divide-[#253249]">
+            <div className="divide-y divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]">
               {watchlistSymbols.slice(0, 6).map((rawSym) => {
                 const upper = rawSym.toUpperCase();
                 const ev = eventBySymbol.get(upper);
@@ -713,23 +713,23 @@ export function DashboardView({
                     className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:opacity-80 cursor-pointer"
                   >
                     <div className="min-w-0 flex items-baseline gap-2">
-                      <span className="font-mono text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] shrink-0">
+                      <span className="font-mono text-sm font-semibold text-[var(--e6-ink)] shrink-0">
                         {upper}
                       </span>
-                      <span className="text-xs text-slate-500 dark:text-[#94A3B8] truncate">
+                      <span className="text-xs text-[var(--e6-muted)] truncate">
                         {companyName}
                       </span>
                     </div>
                     <div className="flex items-center gap-3 shrink-0 font-mono text-xs tabular-nums">
-                      <span className="text-slate-900 dark:text-[#F8FAFC]">
+                      <span className="text-[var(--e6-ink)]">
                         {price !== undefined ? formatINR(price) : '—'}
                       </span>
                       {changePct !== undefined && (
                         <span
                           className={
                             changePct >= 0
-                              ? 'text-emerald-600 dark:text-[#22C55E]'
-                              : 'text-red-600 dark:text-[#EF4444]'
+                              ? 'text-[var(--si-pos)]'
+                              : 'text-[var(--si-neg)]'
                           }
                         >
                           {changePct >= 0 ? '+' : ''}

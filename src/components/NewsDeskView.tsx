@@ -160,10 +160,10 @@ export function NewsDeskView({
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-[#F8FAFC]">
+          <h1 className="font-display text-2xl font-bold text-[var(--e6-ink)]">
             News Intelligence Desk
           </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-[#94A3B8]">
+          <p className="mt-1 text-sm text-[var(--e6-ink-2)]">
             Multi-source verification table with severity scaling, priced-in assessment, and CSV export.
           </p>
         </div>
@@ -173,7 +173,7 @@ export function NewsDeskView({
               type="button"
               onClick={onRefreshQuotes}
               disabled={quotesLoading}
-              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:border-[#3B82F6] disabled:opacity-60 whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] disabled:opacity-60 whitespace-nowrap cursor-pointer"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${quotesLoading ? 'animate-spin' : ''}`}
@@ -185,7 +185,7 @@ export function NewsDeskView({
           <button
             type="button"
             onClick={() => setVerifierOpen(true)}
-            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg e6-key whitespace-nowrap cursor-pointer"
           >
             <ShieldCheck className="w-4 h-4" aria-hidden="true" />
             <span>Verify Live Headline</span>
@@ -193,7 +193,7 @@ export function NewsDeskView({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>CSV</span>
@@ -201,7 +201,7 @@ export function NewsDeskView({
           <button
             type="button"
             onClick={() => window.print()}
-            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Print PDF</span>
@@ -210,7 +210,7 @@ export function NewsDeskView({
       </div>
 
       {/* Filters Toolbar */}
-      <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 space-y-3 no-print">
+      <div className="e6-card p-4 space-y-3 no-print">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label className="relative block sm:col-span-2">
             <span className="sr-only">Search news events</span>
@@ -220,14 +220,14 @@ export function NewsDeskView({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search symbol, company, headline, category..."
-              className="w-full min-h-[42px] pl-9 pr-3 text-sm rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+              className="w-full min-h-[42px] pl-9 pr-3 text-sm e6-input placeholder:text-[var(--e6-faint)]"
             />
           </label>
           <select
             aria-label="Filter by sector"
             value={sector}
             onChange={(e) => setSector(e.target.value)}
-            className="min-h-[42px] px-3 text-sm rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+            className="min-h-[42px] px-3 text-sm e6-pocket rounded-[12px] text-[var(--e6-ink)]"
           >
             {sectors.map((s) => (
               <option key={s} value={s}>{s === 'All' ? 'All sectors' : s}</option>
@@ -237,7 +237,7 @@ export function NewsDeskView({
             aria-label="Filter by impact direction"
             value={direction}
             onChange={(e) => setDirection(e.target.value)}
-            className="min-h-[42px] px-3 text-sm rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+            className="min-h-[42px] px-3 text-sm e6-pocket rounded-[12px] text-[var(--e6-ink)]"
           >
             <option value="All">All directions</option>
             <option value="Positive">Positive</option>
@@ -253,8 +253,8 @@ export function NewsDeskView({
             onClick={() => setVerifiedOnly(!verifiedOnly)}
             className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
               verifiedOnly
-                ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                : 'border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                ? 'e6-key border-0'
+                : 'border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             Verified Only
@@ -265,7 +265,7 @@ export function NewsDeskView({
             className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
               withheldOnly
                 ? 'bg-amber-600 border-amber-600 text-white'
-                : 'border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                : 'border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             Withheld Only
@@ -275,8 +275,8 @@ export function NewsDeskView({
             onClick={() => setWatchlistOnly(!watchlistOnly)}
             className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
               watchlistOnly
-                ? 'bg-[#8B5CF6] border-[#8B5CF6] text-white'
-                : 'border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                ? 'e6-key border-0'
+                : 'border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             Watchlist Stocks
@@ -284,11 +284,11 @@ export function NewsDeskView({
           <button
             type="button"
             onClick={resetFilters}
-            className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-[#94A3B8] dark:hover:text-[#F8FAFC] cursor-pointer"
+            className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-[var(--e6-muted)] dark:hover:text-[var(--e6-ink)] cursor-pointer"
           >
             Reset
           </button>
-          <span className="ml-auto font-mono text-xs tabular-nums text-slate-500 dark:text-[#94A3B8]">
+          <span className="ml-auto font-mono text-xs tabular-nums text-[var(--e6-muted)]">
             {filtered.length} of {events.length} shown
           </span>
         </div>
@@ -296,17 +296,17 @@ export function NewsDeskView({
 
       {/* Empty State */}
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-10 text-center">
-          <p className="font-display text-base font-semibold text-slate-900 dark:text-[#F8FAFC]">
+        <div className="e6-card p-10 text-center">
+          <p className="font-display text-base font-semibold text-[var(--e6-ink)]">
             No matching news events found
           </p>
-          <p className="mt-1 text-sm text-slate-500 dark:text-[#94A3B8]">
+          <p className="mt-1 text-sm text-[var(--e6-muted)]">
             Try clearing one or more filters or verifying a new headline online.
           </p>
           <button
             type="button"
             onClick={resetFilters}
-            className="mt-4 min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg bg-[#3B82F6] text-white cursor-pointer"
+            className="mt-4 min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg e6-key cursor-pointer"
           >
             Clear Filters
           </button>
@@ -322,20 +322,20 @@ export function NewsDeskView({
                   key={ev.id}
                   type="button"
                   onClick={() => onSelectEvent(ev.id)}
-                  className="w-full text-left rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4 space-y-2.5 active:scale-[0.99] transition-transform cursor-pointer"
+                  className="w-full text-left e6-card p-4 space-y-2.5 active:scale-[0.99] transition-transform cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex flex-wrap items-baseline gap-2 min-w-0">
-                      <span className="font-mono text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">{ev.symbol}</span>
-                      <span className="font-mono text-xs tabular-nums font-medium text-slate-800 dark:text-slate-200">
+                      <span className="font-mono text-sm font-bold text-[var(--e6-ink)]">{ev.symbol}</span>
+                      <span className="font-mono text-xs tabular-nums font-medium text-[var(--e6-ink)]">
                         {ev.quoteSource && ev.quoteSource !== 'none' ? formatINR(ev.currentPrice) : '—'}
                       </span>
                       {ev.quoteSource && ev.quoteSource !== 'none' && (
                         <span
                           className={`font-mono text-[11px] tabular-nums ${
                             ev.dayChangePct >= 0
-                              ? 'text-emerald-600 dark:text-[#22C55E]'
-                              : 'text-red-600 dark:text-[#EF4444]'
+                              ? 'text-[var(--si-pos)]'
+                              : 'text-[var(--si-neg)]'
                           }`}
                         >
                           {ev.dayChangePct >= 0 ? '+' : ''}
@@ -345,27 +345,27 @@ export function NewsDeskView({
                     </div>
                     <VerificationLabel status={ev.verificationStatus} />
                   </div>
-                  <p className="font-display text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] leading-snug">
+                  <p className="font-display text-sm font-semibold text-[var(--e6-ink)] leading-snug">
                     {ev.headline}
                   </p>
-                  <div className="grid grid-cols-2 gap-2 pt-1 text-xs border-t border-slate-100 dark:border-[#253249]">
+                  <div className="grid grid-cols-2 gap-2 pt-1 text-xs border-t border-[color-mix(in_srgb,var(--e6-ink)_8%,transparent)]">
                     <div>
-                      <span className="block text-[11px] text-slate-500 dark:text-[#94A3B8]">Impact</span>
+                      <span className="block text-[11px] text-[var(--e6-muted)]">Impact</span>
                       <DirectionLabel direction={ev.impactDirection} />
                     </div>
                     <div>
-                      <span className="block text-[11px] text-slate-500 dark:text-[#94A3B8]">Est. Move</span>
-                      <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+                      <span className="block text-[11px] text-[var(--e6-muted)]">Est. Move</span>
+                      <span className="font-mono font-semibold tabular-nums text-[var(--e6-ink)]">
                         {isWithheld ? 'Withheld' : `${formatSignedPct(ev.expectedPctLow, 1)} to ${formatSignedPct(ev.expectedPctHigh, 1)}`}
                       </span>
                     </div>
                     <div>
-                      <span className="block text-[11px] text-slate-500 dark:text-[#94A3B8]">Horizon</span>
-                      <span className="text-slate-700 dark:text-slate-300">{ev.horizon}</span>
+                      <span className="block text-[11px] text-[var(--e6-muted)]">Horizon</span>
+                      <span className="text-[var(--e6-ink-2)]">{ev.horizon}</span>
                     </div>
                     <div>
-                      <span className="block text-[11px] text-slate-500 dark:text-[#94A3B8]">Published</span>
-                      <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                      <span className="block text-[11px] text-[var(--e6-muted)]">Published</span>
+                      <span className="font-mono tabular-nums text-[var(--e6-ink-2)]">
                         {formatDateDDMMMYYYY(ev.publishedAt, timeZone)}
                       </span>
                     </div>
@@ -376,41 +376,41 @@ export function NewsDeskView({
           </div>
 
           {/* Desktop Sortable Analytical Table */}
-          <div className="hidden md:block rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] overflow-hidden">
+          <div className="hidden md:block e6-card overflow-hidden">
             <div className="overflow-x-auto thin-scroll">
-              <table className="w-full text-left border-collapse min-w-[1100px]">
+              <table className="w-full text-left border-collapse min-w-[1000px]">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#111827] text-[11px] font-semibold text-slate-600 dark:text-[#94A3B8]">
-                    <th className="py-3 px-4 whitespace-nowrap">
+                  <tr className="border-b border-[var(--e6-edge)] bg-[var(--e6-pocket)] text-[11px] font-semibold text-[var(--e6-ink-2)]">
+                    <th className="py-3 px-3 whitespace-nowrap">
                       <button type="button" onClick={() => toggleSort('publishedAt')} className="inline-flex items-center gap-1 cursor-pointer">
                         Published ({timeZone}) <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
                       </button>
                     </th>
-                    <th className="py-3 px-3 whitespace-nowrap">
+                    <th className="py-3 px-2.5 whitespace-nowrap">
                       <button type="button" onClick={() => toggleSort('symbol')} className="inline-flex items-center gap-1 cursor-pointer">
                         Stock <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
                       </button>
                     </th>
-                    <th className="py-3 px-3 text-right whitespace-nowrap">CMP</th>
-                    <th className="py-3 px-3 min-w-[260px]">Headline &amp; Category</th>
-                    <th className="py-3 px-3 whitespace-nowrap">Verification</th>
-                    <th className="py-3 px-3 whitespace-nowrap">
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">CMP</th>
+                    <th className="py-3 px-2.5 min-w-[200px]">Headline &amp; Category</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">Verification</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">
                       <button type="button" onClick={() => toggleSort('impactScore')} className="inline-flex items-center gap-1 cursor-pointer">
                         Impact <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
                       </button>
                     </th>
-                    <th className="py-3 px-3 text-right whitespace-nowrap">
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">
                       <button type="button" onClick={() => toggleSort('expectedPctHigh')} className="inline-flex items-center gap-1 cursor-pointer">
                         Est. Range <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
                       </button>
                     </th>
-                    <th className="py-3 px-3 whitespace-nowrap">Horizon / Window</th>
-                    <th className="py-3 px-3 whitespace-nowrap">Tech / Fund.</th>
-                    <th className="py-3 px-3 whitespace-nowrap">Priced-In</th>
-                    <th className="py-3 px-4 text-right whitespace-nowrap">Action</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">Horizon / Window</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">Tech / Fund.</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">Priced-In</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-[#253249] text-xs">
+                <tbody className="divide-y divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)] text-xs">
                   {filtered.map((ev) => {
                     const isWithheld = ev.expectedPctLow === null;
                     const maxAbs = Math.max(Math.abs(ev.expectedPctLow ?? 0), Math.abs(ev.expectedPctHigh ?? 0));
@@ -418,25 +418,25 @@ export function NewsDeskView({
                     return (
                       <tr
                         key={ev.id}
-                        className="hover:bg-slate-50 dark:hover:bg-[#1E293B]/60 transition-colors"
+                        className="hover:bg-[color-mix(in_srgb,var(--e6-ink)_3.5%,transparent)] transition-colors"
                       >
-                        <td className="py-3 px-4 font-mono tabular-nums text-slate-600 dark:text-[#94A3B8] whitespace-nowrap">
+                        <td className="py-3 px-4 font-mono tabular-nums text-[var(--e6-ink-2)] whitespace-nowrap">
                           {formatDateTime(ev.publishedAt, timeZone)}
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
-                          <div className="font-mono font-bold text-slate-900 dark:text-[#F8FAFC]">{ev.symbol}</div>
-                          <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate max-w-[140px]">{ev.companyName}</div>
+                          <div className="font-mono font-bold text-[var(--e6-ink)]">{ev.symbol}</div>
+                          <div className="text-[11px] text-[var(--e6-muted)] truncate max-w-[140px]">{ev.companyName}</div>
                         </td>
                         <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                          <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                          <div className="font-semibold text-[var(--e6-ink)]">
                             {ev.quoteSource && ev.quoteSource !== 'none' ? formatINR(ev.currentPrice) : '—'}
                           </div>
                           {ev.quoteSource && ev.quoteSource !== 'none' ? (
                             <>
-                              <div className={ev.dayChangePct >= 0 ? 'text-emerald-600 dark:text-[#22C55E]' : 'text-red-600 dark:text-[#EF4444]'}>
+                              <div className={ev.dayChangePct >= 0 ? 'text-[var(--si-pos)]' : 'text-[var(--si-neg)]'}>
                                 {ev.dayChangePct >= 0 ? '+' : ''}{ev.dayChangePct.toFixed(2)}%
                               </div>
-                              <div className="text-[10px] font-sans text-slate-400 dark:text-[#64748B]">
+                              <div className="text-[10px] font-sans text-[var(--e6-faint)]">
                                 {formatQuoteBadge({
                                   source: ev.quoteSource,
                                   provider: ev.quoteProvider,
@@ -448,14 +448,14 @@ export function NewsDeskView({
                               </div>
                             </>
                           ) : (
-                            <div className="text-[10px] font-sans text-slate-400 dark:text-[#64748B]">
+                            <div className="text-[10px] font-sans text-[var(--e6-faint)]">
                               Pending
                             </div>
                           )}
                         </td>
                         <td className="py-3 px-3 max-w-[300px]">
-                          <div className="font-medium text-slate-900 dark:text-[#F8FAFC] line-clamp-2">{ev.headline}</div>
-                          <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] mt-0.5">
+                          <div className="font-medium text-[var(--e6-ink)] line-clamp-2">{ev.headline}</div>
+                          <div className="text-[11px] text-[var(--e6-muted)] mt-0.5">
                             {ev.category} · {ev.sources.length} source{ev.sources.length === 1 ? '' : 's'}
                           </div>
                         </td>
@@ -464,42 +464,42 @@ export function NewsDeskView({
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
                           <DirectionLabel direction={ev.impactDirection} compact />
-                          <div className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#94A3B8] mt-0.5">
+                          <div className="font-mono text-[11px] tabular-nums text-[var(--e6-muted)] mt-0.5">
                             {severity} ({ev.impactScore > 0 ? `+${ev.impactScore}` : ev.impactScore})
                           </div>
                         </td>
                         <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                           {isWithheld ? (
-                            <span className="text-amber-700 dark:text-[#F59E0B] font-medium">Withheld</span>
+                            <span className="text-[var(--si-warn)] font-medium">Withheld</span>
                           ) : (
                             <>
-                              <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                              <div className="font-semibold text-[var(--e6-ink)]">
                                 {formatSignedPct(ev.expectedPctLow, 1)} to {formatSignedPct(ev.expectedPctHigh, 1)}
                               </div>
-                              <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                              <div className="text-[11px] text-[var(--e6-muted)]">
                                 ₹{ev.expectedPriceLow}–{ev.expectedPriceHigh}
                               </div>
                             </>
                           )}
                         </td>
-                        <td className="py-3 px-3 whitespace-nowrap text-slate-700 dark:text-slate-300">
+                        <td className="py-3 px-3 whitespace-nowrap text-[var(--e6-ink-2)]">
                           <div>{ev.horizon}</div>
-                          <div className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#94A3B8]">
+                          <div className="font-mono text-[11px] tabular-nums text-[var(--e6-muted)]">
                             {ev.expectedImpactDateStart ? formatDateDDMMMYYYY(ev.expectedImpactDateStart, timeZone) : 'Unestimated'}
                           </div>
                         </td>
-                        <td className="py-3 px-3 whitespace-nowrap text-slate-700 dark:text-slate-300">
+                        <td className="py-3 px-3 whitespace-nowrap text-[var(--e6-ink-2)]">
                           <div>{ev.technicalOutlook}</div>
-                          <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">{ev.fundamentalOutlook}</div>
+                          <div className="text-[11px] text-[var(--e6-muted)]">{ev.fundamentalOutlook}</div>
                         </td>
-                        <td className="py-3 px-3 whitespace-nowrap text-slate-700 dark:text-slate-300">
+                        <td className="py-3 px-3 whitespace-nowrap text-[var(--e6-ink-2)]">
                           {ev.pricedInStatus}
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => onSelectEvent(ev.id)}
-                            className="px-3 py-1.5 rounded-md bg-slate-100 dark:bg-[#0B1120] hover:bg-[#3B82F6] hover:text-white text-slate-800 dark:text-[#F8FAFC] font-medium transition-colors cursor-pointer"
+                            className="px-3 py-1.5 text-xs e6-key-quiet hover:text-[var(--e6-key-ink)]"
                           >
                             Analyze
                           </button>
@@ -522,13 +522,13 @@ export function NewsDeskView({
           aria-labelledby="verify-dialog-title"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         >
-          <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#111827] p-5 sm:p-6 shadow-2xl">
+          <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl border border-[var(--e6-edge)] bg-[var(--e6-tile-top)] p-5 sm:p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4 mb-4">
               <div>
-                <h2 id="verify-dialog-title" className="font-display text-lg font-bold text-slate-900 dark:text-[#F8FAFC]">
+                <h2 id="verify-dialog-title" className="font-display text-lg font-bold text-[var(--e6-ink)]">
                   Live News Verification Engine
                 </h2>
-                <p className="text-xs text-slate-600 dark:text-[#94A3B8] mt-0.5">
+                <p className="text-xs text-[var(--e6-ink-2)] mt-0.5">
                   Checks NSE/BSE, PIB, RBI, and established financial news via Google Search grounding.
                 </p>
               </div>
@@ -544,7 +544,7 @@ export function NewsDeskView({
 
             <form onSubmit={handleVerifyLive} className="space-y-3">
               <div>
-                <label htmlFor="v-headline" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="v-headline" className="block text-xs font-medium text-[var(--e6-ink-2)] mb-1">
                   News headline or claim to verify
                 </label>
                 <textarea
@@ -553,11 +553,11 @@ export function NewsDeskView({
                   value={vHeadline}
                   onChange={(e) => setVHeadline(e.target.value)}
                   placeholder="e.g. RBI cuts repo rate by 25 bps in MPC policy meeting"
-                  className="w-full p-3 text-sm rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+                  className="w-full p-3 text-sm e6-input placeholder:text-[var(--e6-faint)]"
                 />
               </div>
               <div>
-                <label htmlFor="v-company" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="v-company" className="block text-xs font-medium text-[var(--e6-ink-2)] mb-1">
                   Company or symbol (optional)
                 </label>
                 <input
@@ -566,13 +566,13 @@ export function NewsDeskView({
                   value={vCompany}
                   onChange={(e) => setVCompany(e.target.value)}
                   placeholder="e.g. HDFCBANK, HAL, NIFTY 50"
-                  className="w-full min-h-[42px] px-3 text-sm rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                  className="w-full min-h-[42px] px-3 text-sm e6-pocket rounded-[12px] text-[var(--e6-ink)]"
                 />
               </div>
               <button
                 type="submit"
                 disabled={vLoading}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 disabled:opacity-60 text-white cursor-pointer"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm e6-key disabled:opacity-60"
               >
                 {vLoading ? (
                   <>
@@ -589,20 +589,20 @@ export function NewsDeskView({
             </form>
 
             {vError && (
-              <div className="mt-4 p-3 rounded-lg border border-red-500/30 bg-red-50 dark:bg-[#EF4444]/10 text-xs text-red-700 dark:text-[#EF4444]">
+              <div className="mt-4 p-3 rounded-lg border border-[color-mix(in_srgb,var(--si-neg)_34%,transparent)] bg-[var(--si-neg-soft)] text-xs text-[var(--si-neg)]">
                 {vError}
               </div>
             )}
 
             {vResult && (
-              <div className="mt-5 pt-4 border-t border-slate-200 dark:border-[#253249] space-y-4">
-                <div className="text-xs text-slate-500 dark:text-[#94A3B8] font-mono">
+              <div className="mt-5 pt-4 border-t border-[var(--e6-edge)] space-y-4">
+                <div className="text-xs text-[var(--e6-muted)] font-mono">
                   Verified at {formatDateTime(vResult.checkedAt, timeZone)}
                 </div>
                 <SafeMarkdown text={vResult.report} />
                 {vResult.sources.length > 0 && (
-                  <div className="pt-3 border-t border-slate-200 dark:border-[#253249]">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] mb-2">
+                  <div className="pt-3 border-t border-[var(--e6-edge)]">
+                    <p className="text-xs font-semibold text-[var(--e6-ink)] mb-2">
                       Retrieved Grounding Sources ({vResult.sources.length})
                     </p>
                     <ul className="space-y-1.5">
@@ -612,7 +612,7 @@ export function NewsDeskView({
                             href={src.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 text-xs text-[#3B82F6] hover:underline break-all"
+                            className="inline-flex items-center gap-1.5 text-xs text-[var(--e6-accent)] hover:underline break-all"
                           >
                             <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
                             <span>{src.title || src.url}</span>

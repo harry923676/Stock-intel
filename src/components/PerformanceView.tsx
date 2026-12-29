@@ -51,10 +51,10 @@ export function PerformanceView({ ledger, timeZone }: PerformanceViewProps) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-[#F8FAFC]">
+        <h1 className="font-display text-2xl font-bold text-[var(--e6-ink)]">
           Prediction Performance Tracker
         </h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-[#94A3B8]">
+        <p className="mt-1 text-sm text-[var(--e6-ink-2)]">
           Immutable record of published forecasts, missed calls, and withheld rumours (Demo Seed).
         </p>
       </div>
@@ -69,9 +69,9 @@ export function PerformanceView({ ledger, timeZone }: PerformanceViewProps) {
           { label: 'Interval Coverage', value: stats.intervalCoveragePct !== null ? `${stats.intervalCoveragePct}%` : 'N/A' },
           { label: 'Withheld Rate', value: `${stats.withheldRatePct}%` },
         ].map((m) => (
-          <div key={m.label} className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-4">
-            <span className="block text-[11px] text-slate-500 dark:text-[#94A3B8]">{m.label}</span>
-            <span className="block mt-1 font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+          <div key={m.label} className="e6-card p-4">
+            <span className="block text-[11px] text-[var(--e6-muted)]">{m.label}</span>
+            <span className="block mt-1 font-mono text-xl font-bold tabular-nums text-[var(--e6-ink)]">
               {m.value}
             </span>
           </div>
@@ -79,23 +79,23 @@ export function PerformanceView({ ledger, timeZone }: PerformanceViewProps) {
       </div>
 
       {/* Forecast vs Actual Chart */}
-      <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-5">
-        <h2 className="font-display text-base font-bold text-slate-900 dark:text-[#F8FAFC] mb-4">
+      <div className="e6-card p-5">
+        <h2 className="font-display text-base font-bold text-[var(--e6-ink)] mb-4">
           Predicted Midpoint vs Actual Return (%)
         </h2>
         <div className="h-[260px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#94A3B8' }} />
-              <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} unit="%" width={44} />
-              <ReferenceLine y={0} stroke="#64748B" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--si-chart-grid)" />
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--si-chart-axis)' }} />
+              <YAxis tick={{ fontSize: 11, fill: 'var(--si-chart-axis)' }} unit="%" width={44} />
+              <ReferenceLine y={0} stroke="var(--si-chart-axis)" />
               <Tooltip
-                contentStyle={{ backgroundColor: '#111827', borderColor: '#253249', borderRadius: '8px', fontSize: '12px', color: '#F8FAFC' }}
+                contentStyle={{ backgroundColor: 'var(--si-tooltip-bg)', borderColor: 'var(--si-tooltip-border)', borderRadius: '8px', fontSize: '12px', color: 'var(--si-tooltip-text)' }}
               />
               <Legend wrapperStyle={{ fontSize: '12px' }} />
-              <Bar dataKey="predictedMid" name="Predicted Midpoint %" fill="#3B82F6" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="actual" name="Actual Return %" fill="#22C55E" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="predictedMid" name="Predicted Midpoint %" fill="var(--e6-key)" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="actual" name="Actual Return %" fill="var(--si-pos)" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -110,8 +110,8 @@ export function PerformanceView({ ledger, timeZone }: PerformanceViewProps) {
             onClick={() => setOutcomeFilter(o)}
             className={`min-h-[36px] px-3 text-xs font-medium rounded-lg border cursor-pointer ${
               outcomeFilter === o
-                ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                : 'border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-700 dark:text-slate-300'
+                ? 'e6-key border-0'
+                : 'border-[var(--e6-edge)] bg-[var(--e6-tile-top)] text-[var(--e6-ink-2)]'
             }`}
           >
             {o}
@@ -120,10 +120,10 @@ export function PerformanceView({ ledger, timeZone }: PerformanceViewProps) {
       </div>
 
       {/* Immutable Ledger Table */}
-      <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] overflow-x-auto thin-scroll">
+      <div className="e6-card overflow-x-auto thin-scroll">
         <table className="w-full text-left text-xs min-w-[820px]">
           <thead>
-            <tr className="border-b border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#111827] text-slate-600 dark:text-[#94A3B8]">
+            <tr className="border-b border-[var(--e6-edge)] bg-[var(--e6-pocket)] text-[var(--e6-ink-2)]">
               <th className="py-3 px-4">Issued</th>
               <th className="py-3 px-3">Stock &amp; Event</th>
               <th className="py-3 px-3 text-right">Base Price</th>
@@ -133,34 +133,34 @@ export function PerformanceView({ ledger, timeZone }: PerformanceViewProps) {
               <th className="py-3 px-4">Model</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200 dark:divide-[#253249]">
+          <tbody className="divide-y divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]">
             {rows.map((r) => {
               const tone =
                 r.outcome === 'Accurate'
-                  ? 'text-emerald-600 dark:text-[#22C55E]'
+                  ? 'text-[var(--si-pos)]'
                   : r.outcome === 'Missed'
-                  ? 'text-red-600 dark:text-[#EF4444]'
+                  ? 'text-[var(--si-neg)]'
                   : r.outcome === 'Withheld'
-                  ? 'text-amber-700 dark:text-[#F59E0B]'
-                  : 'text-slate-600 dark:text-[#94A3B8]';
+                  ? 'text-[var(--si-warn)]'
+                  : 'text-[var(--e6-ink-2)]';
               return (
                 <tr key={r.id}>
-                  <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap text-slate-500 dark:text-[#94A3B8]">
+                  <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap text-[var(--e6-muted)]">
                     {formatDateDDMMMYYYY(r.issuedAt, timeZone)}
                   </td>
                   <td className="py-3 px-3">
-                    <div className="font-medium text-slate-900 dark:text-[#F8FAFC]">
+                    <div className="font-medium text-[var(--e6-ink)]">
                       <span className="font-mono font-bold mr-2">{r.symbol}</span>
                       {r.eventTitle}
                     </div>
                     {r.revisionNote && (
-                      <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] mt-0.5">{r.revisionNote}</div>
+                      <div className="text-[11px] text-[var(--e6-muted)] mt-0.5">{r.revisionNote}</div>
                     )}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                  <td className="py-3 px-3 text-right font-mono tabular-nums text-[var(--e6-ink-2)]">
                     {formatINR(r.forecastPrice)}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-[#F8FAFC] whitespace-nowrap">
+                  <td className="py-3 px-3 text-right font-mono tabular-nums text-[var(--e6-ink)] whitespace-nowrap">
                     {r.predictedPctLow === null
                       ? 'Withheld'
                       : `${formatSignedPct(r.predictedPctLow, 1)} to ${formatSignedPct(r.predictedPctHigh, 1)}`}
@@ -169,7 +169,7 @@ export function PerformanceView({ ledger, timeZone }: PerformanceViewProps) {
                     {typeof r.actualPct === 'number' ? formatSignedPct(r.actualPct, 1) : r.status}
                   </td>
                   <td className={`py-3 px-3 font-semibold whitespace-nowrap ${tone}`}>{r.outcome}</td>
-                  <td className="py-3 px-4 font-mono text-[11px] text-slate-500 dark:text-[#94A3B8] whitespace-nowrap">
+                  <td className="py-3 px-4 font-mono text-[11px] text-[var(--e6-muted)] whitespace-nowrap">
                     {r.modelVersion}
                   </td>
                 </tr>

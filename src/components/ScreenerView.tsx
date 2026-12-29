@@ -391,9 +391,9 @@ export function ScreenerView({
       return <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />;
     }
     return filters.sortDir === 'desc' ? (
-      <ArrowDown className="w-3.5 h-3.5 text-[#3B82F6]" aria-hidden="true" />
+      <ArrowDown className="w-3.5 h-3.5 text-[var(--e6-accent)]" aria-hidden="true" />
     ) : (
-      <ArrowUp className="w-3.5 h-3.5 text-[#3B82F6]" aria-hidden="true" />
+      <ArrowUp className="w-3.5 h-3.5 text-[var(--e6-accent)]" aria-hidden="true" />
     );
   };
 
@@ -408,10 +408,10 @@ export function ScreenerView({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-[#F8FAFC]">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--e6-ink)]">
             All-Stocks Screener (NSE &amp; BSE)
           </h1>
-          <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-[#94A3B8]">
+          <p className="mt-1 text-xs sm:text-sm text-[var(--e6-ink-2)]">
             {status?.ready ? (
               <>
                 Official EOD exchange archives ·{' '}
@@ -429,7 +429,7 @@ export function ScreenerView({
                   </span>
                 </span>
                 {smartApiConnected && (
-                  <span className="ml-2 font-mono text-emerald-600 dark:text-[#22C55E] font-medium whitespace-nowrap">
+                  <span className="ml-2 font-mono text-[var(--si-pos)] font-medium whitespace-nowrap">
                     · Live SmartAPI 15s overlay
                   </span>
                 )}
@@ -445,14 +445,14 @@ export function ScreenerView({
             type="button"
             onClick={() => void fetchStocks(true)}
             disabled={loading || refreshing}
-            className="min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:border-[#3B82F6] disabled:opacity-50 cursor-pointer"
+            className="min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-semibold e6-card rounded-[12px] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>{refreshing ? 'Syncing...' : 'Refresh'}</span>
           </button>
           <a
             href={exportUrl}
-            className="min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white whitespace-nowrap"
+            className="min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-semibold rounded-lg e6-key whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Export CSV</span>
@@ -462,7 +462,7 @@ export function ScreenerView({
 
       {/* Exchange Partial Warning if one failed */}
       {(status?.nseError || status?.bseError) && (
-        <div className="px-4 py-2.5 text-xs rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300">
+        <div className="px-4 py-2.5 text-xs rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-[var(--si-warn-soft)] text-[var(--si-warn)]">
           {status.nseError && <p>NSE note: {status.nseError}</p>}
           {status.bseError && <p>BSE note: {status.bseError}</p>}
         </div>
@@ -470,62 +470,62 @@ export function ScreenerView({
 
       {/* Summary KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-3.5 sm:p-4 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033]">
-          <p className="text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+        <div className="p-3.5 sm:p-4 e6-card">
+          <p className="text-[11px] font-medium text-[var(--e6-muted)]">
             Unique Listed Universe
           </p>
-          <p className="mt-1 font-display text-xl sm:text-2xl font-bold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+          <p className="mt-1 font-display text-xl sm:text-2xl font-bold tabular-nums text-[var(--e6-ink)]">
             {status ? fmtInt(status.counts.total) : '—'}
           </p>
-          <p className="mt-0.5 text-[11px] tabular-nums text-slate-500 dark:text-[#94A3B8]">
+          <p className="mt-0.5 text-[11px] tabular-nums text-[var(--e6-muted)]">
             {status
               ? `${fmtInt(status.counts.mainboardTotal)} Main · ${fmtInt(status.counts.smeTotal)} SME`
               : 'NSE + BSE merged'}
           </p>
         </div>
 
-        <div className="p-3.5 sm:p-4 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033]">
-          <p className="text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+        <div className="p-3.5 sm:p-4 e6-card">
+          <p className="text-[11px] font-medium text-[var(--e6-muted)]">
             Exchange Coverage
           </p>
-          <p className="mt-1 font-display text-xl sm:text-2xl font-bold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+          <p className="mt-1 font-display text-xl sm:text-2xl font-bold tabular-nums text-[var(--e6-ink)]">
             {status ? fmtInt(status.counts.dualListed) : '—'}{' '}
-            <span className="text-xs font-medium text-slate-500 dark:text-[#94A3B8]">Dual</span>
+            <span className="text-xs font-medium text-[var(--e6-muted)]">Dual</span>
           </p>
-          <p className="mt-0.5 text-[11px] tabular-nums text-slate-500 dark:text-[#94A3B8]">
+          <p className="mt-0.5 text-[11px] tabular-nums text-[var(--e6-muted)]">
             {status
               ? `${fmtInt(status.counts.nseOnly)} NSE-only · ${fmtInt(status.counts.bseOnly)} BSE-only`
               : 'ISIN deduplicated'}
           </p>
         </div>
 
-        <div className="p-3.5 sm:p-4 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033]">
-          <p className="text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+        <div className="p-3.5 sm:p-4 e6-card">
+          <p className="text-[11px] font-medium text-[var(--e6-muted)]">
             Matched Breadth
           </p>
           <div className="mt-1 flex items-baseline gap-2 font-mono text-sm font-semibold tabular-nums">
-            <span className="text-emerald-600 dark:text-[#22C55E]">
+            <span className="text-[var(--si-pos)]">
               {summary ? fmtInt(summary.advancers) : '—'} ▲
             </span>
-            <span className="text-red-600 dark:text-[#EF4444]">
+            <span className="text-[var(--si-neg)]">
               {summary ? fmtInt(summary.decliners) : '—'} ▼
             </span>
           </div>
-          <div className="mt-2 h-1.5 w-full rounded-full overflow-hidden bg-slate-200 dark:bg-[#0B1120] flex">
-            <div className="bg-emerald-500 h-full" style={{ width: `${advPct}%` }} />
-            <div className="bg-red-500 h-full" style={{ width: `${decPct}%` }} />
+          <div className="mt-2 h-1.5 w-full rounded-full overflow-hidden bg-[var(--e6-well)] flex">
+            <div className="bg-[var(--si-pos)] h-full" style={{ width: `${advPct}%` }} />
+            <div className="bg-[var(--si-neg)] h-full" style={{ width: `${decPct}%` }} />
           </div>
         </div>
 
-        <div className="p-3.5 sm:p-4 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033]">
-          <p className="text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+        <div className="p-3.5 sm:p-4 e6-card">
+          <p className="text-[11px] font-medium text-[var(--e6-muted)]">
             Matched Turnover
           </p>
-          <p className="mt-1 font-display text-xl sm:text-2xl font-bold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+          <p className="mt-1 font-display text-xl sm:text-2xl font-bold tabular-nums text-[var(--e6-ink)]">
             {summary ? `₹${fmtInt(summary.totalTurnoverCr)}` : '—'}{' '}
-            <span className="text-xs font-medium text-slate-500 dark:text-[#94A3B8]">Cr</span>
+            <span className="text-xs font-medium text-[var(--e6-muted)]">Cr</span>
           </p>
-          <p className="mt-0.5 text-[11px] tabular-nums text-slate-500 dark:text-[#94A3B8]">
+          <p className="mt-0.5 text-[11px] tabular-nums text-[var(--e6-muted)]">
             {summary?.avgDeliveryPct !== null && summary?.avgDeliveryPct !== undefined
               ? `Avg NSE Delivery ${summary.avgDeliveryPct.toFixed(1)}%`
               : 'Delivery data on NSE'}
@@ -544,8 +544,8 @@ export function ScreenerView({
               onClick={() => applyPreset(preset)}
               className={`min-h-[34px] px-3 text-xs font-medium rounded-lg border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 active
-                  ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                  : 'border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-700 dark:text-slate-300 hover:border-[#3B82F6]'
+                  ? 'e6-key border-0'
+                  : 'border-[var(--e6-edge)] bg-[var(--e6-tile-top)] text-[var(--e6-ink-2)] hover:border-[var(--e6-inlay)]'
               }`}
             >
               {preset.label}
@@ -555,7 +555,7 @@ export function ScreenerView({
       </div>
 
       {/* Search + Primary Filter Bar */}
-      <div className="p-3.5 sm:p-4 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] space-y-3">
+      <div className="p-3.5 sm:p-4 e6-card space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
           <div className="md:col-span-5 relative">
             <Search
@@ -568,7 +568,7 @@ export function ScreenerView({
               onChange={(e) => updateFilter('search', e.target.value)}
               placeholder="Symbol, company, BSE code, ISIN"
               aria-label="Search all NSE and BSE stocks"
-              className="w-full min-h-[42px] pl-9 pr-3 text-sm rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+              className="w-full min-h-[42px] pl-9 pr-3 text-sm e6-input placeholder:text-[var(--e6-faint)]"
             />
           </div>
 
@@ -576,7 +576,7 @@ export function ScreenerView({
             aria-label="Exchange filter"
             value={filters.exchange}
             onChange={(e) => updateFilter('exchange', e.target.value as ScreenerExchangeFilter)}
-            className="md:col-span-2 min-h-[42px] px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+            className="md:col-span-2 min-h-[42px] px-3 text-xs font-medium e6-pocket rounded-[12px] text-[var(--e6-ink)]"
           >
             <option value="ALL">All Exchanges</option>
             <option value="DUAL">NSE + BSE Dual</option>
@@ -590,7 +590,7 @@ export function ScreenerView({
             aria-label="Segment filter"
             value={filters.segment}
             onChange={(e) => updateFilter('segment', e.target.value as ScreenerSegmentFilter)}
-            className="md:col-span-3 min-h-[42px] px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+            className="md:col-span-3 min-h-[42px] px-3 text-xs font-medium e6-pocket rounded-[12px] text-[var(--e6-ink)]"
           >
             <option value="EQUITY">Equities (Mainboard + SME)</option>
             <option value="MAINBOARD">Mainboard Equities Only</option>
@@ -603,8 +603,8 @@ export function ScreenerView({
             onClick={() => setShowAdvanced((v) => !v)}
             className={`md:col-span-2 min-h-[42px] px-3 inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
               showAdvanced || activeAdvancedCount > 0
-                ? 'border-[#3B82F6] bg-[#3B82F6]/10 text-[#3B82F6]'
-                : 'border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-700 dark:text-slate-300'
+                ? 'border-[var(--e6-inlay)] bg-[var(--si-violet-soft)] text-[var(--e6-accent)]'
+                : 'border-[var(--e6-edge)] bg-[var(--e6-pocket)] text-[var(--e6-ink-2)]'
             }`}
           >
             <Filter className="w-3.5 h-3.5" aria-hidden="true" />
@@ -614,15 +614,15 @@ export function ScreenerView({
 
         {/* Expandable Numeric & Classification Filters */}
         {showAdvanced && (
-          <div className="pt-3 border-t border-slate-200 dark:border-[#253249] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          <div className="pt-3 border-t border-[var(--e6-edge)] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
             <div>
-              <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--e6-muted)] mb-1">
                 Trend / Setup
               </label>
               <select
                 value={filters.trend}
                 onChange={(e) => updateFilter('trend', e.target.value as ScreenerTrendFilter)}
-                className="w-full min-h-[38px] px-2.5 text-xs rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full min-h-[38px] px-2.5 text-xs e6-pocket rounded-[12px] text-[var(--e6-ink)]"
               >
                 <option value="ALL">Any</option>
                 <option value="GAINERS">Gainers (&gt; 0%)</option>
@@ -636,13 +636,13 @@ export function ScreenerView({
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--e6-muted)] mb-1">
                 NSE Series
               </label>
               <select
                 value={filters.series}
                 onChange={(e) => updateFilter('series', e.target.value)}
-                className="w-full min-h-[38px] px-2.5 text-xs rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full min-h-[38px] px-2.5 text-xs e6-pocket rounded-[12px] text-[var(--e6-ink)]"
               >
                 <option value="">All Series</option>
                 {(status?.availableSeries ?? ['EQ', 'BE', 'BZ', 'SM', 'ST']).map((ser) => (
@@ -654,13 +654,13 @@ export function ScreenerView({
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--e6-muted)] mb-1">
                 BSE Group
               </label>
               <select
                 value={filters.bseGroup}
                 onChange={(e) => updateFilter('bseGroup', e.target.value)}
-                className="w-full min-h-[38px] px-2.5 text-xs rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full min-h-[38px] px-2.5 text-xs e6-pocket rounded-[12px] text-[var(--e6-ink)]"
               >
                 <option value="">All Groups</option>
                 {(status?.availableGroups ?? ['A', 'B', 'X', 'XT', 'T', 'Z', 'M', 'MT']).map((g) => (
@@ -672,7 +672,7 @@ export function ScreenerView({
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--e6-muted)] mb-1">
                 Min Price (₹)
               </label>
               <input
@@ -681,12 +681,12 @@ export function ScreenerView({
                 placeholder="e.g. 50"
                 value={filters.minPrice}
                 onChange={(e) => updateFilter('minPrice', e.target.value)}
-                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums e6-pocket rounded-[12px] text-[var(--e6-ink)]"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--e6-muted)] mb-1">
                 Max Price (₹)
               </label>
               <input
@@ -695,12 +695,12 @@ export function ScreenerView({
                 placeholder="e.g. 5000"
                 value={filters.maxPrice}
                 onChange={(e) => updateFilter('maxPrice', e.target.value)}
-                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums e6-pocket rounded-[12px] text-[var(--e6-ink)]"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--e6-muted)] mb-1">
                 Min Change %
               </label>
               <input
@@ -709,12 +709,12 @@ export function ScreenerView({
                 placeholder="e.g. 2"
                 value={filters.minChangePct}
                 onChange={(e) => updateFilter('minChangePct', e.target.value)}
-                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums e6-pocket rounded-[12px] text-[var(--e6-ink)]"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--e6-muted)] mb-1">
                 Max Change %
               </label>
               <input
@@ -723,12 +723,12 @@ export function ScreenerView({
                 placeholder="e.g. -2"
                 value={filters.maxChangePct}
                 onChange={(e) => updateFilter('maxChangePct', e.target.value)}
-                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums e6-pocket rounded-[12px] text-[var(--e6-ink)]"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--e6-muted)] mb-1">
                 Min Turnover (₹ Cr)
               </label>
               <input
@@ -737,12 +737,12 @@ export function ScreenerView({
                 placeholder="e.g. 10"
                 value={filters.minTurnoverCr}
                 onChange={(e) => updateFilter('minTurnoverCr', e.target.value)}
-                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums e6-pocket rounded-[12px] text-[var(--e6-ink)]"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--e6-muted)] mb-1">
                 Min Volume (Shares)
               </label>
               <input
@@ -751,12 +751,12 @@ export function ScreenerView({
                 placeholder="e.g. 100000"
                 value={filters.minVolume}
                 onChange={(e) => updateFilter('minVolume', e.target.value)}
-                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums e6-pocket rounded-[12px] text-[var(--e6-ink)]"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8] mb-1">
+              <label className="block text-[11px] font-medium text-[var(--e6-muted)] mb-1">
                 Min Delivery % (NSE)
               </label>
               <input
@@ -765,7 +765,7 @@ export function ScreenerView({
                 placeholder="e.g. 55"
                 value={filters.minDeliveryPct}
                 onChange={(e) => updateFilter('minDeliveryPct', e.target.value)}
-                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full min-h-[38px] px-2.5 text-xs font-mono tabular-nums e6-pocket rounded-[12px] text-[var(--e6-ink)]"
               />
             </div>
 
@@ -773,7 +773,7 @@ export function ScreenerView({
               <button
                 type="button"
                 onClick={resetAll}
-                className="min-h-[34px] px-3 text-xs font-medium text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer"
+                className="min-h-[34px] px-3 text-xs font-medium text-[var(--e6-ink-2)] hover:text-[var(--e6-ink)] cursor-pointer"
               >
                 Reset all filters
               </button>
@@ -784,16 +784,16 @@ export function ScreenerView({
 
       {/* Results Count + Mobile Sort Bar */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <p className="text-xs text-slate-600 dark:text-[#94A3B8] tabular-nums">
+        <p className="text-xs text-[var(--e6-ink-2)] tabular-nums">
           {data ? (
             <>
               Showing{' '}
-              <strong className="text-slate-900 dark:text-[#F8FAFC]">
+              <strong className="text-[var(--e6-ink)]">
                 {data.total === 0 ? 0 : (data.page - 1) * data.limit + 1}–
                 {Math.min(data.page * data.limit, data.total)}
               </strong>{' '}
               of{' '}
-              <strong className="text-slate-900 dark:text-[#F8FAFC]">
+              <strong className="text-[var(--e6-ink)]">
                 {fmtInt(data.total)}
               </strong>{' '}
               matching stocks
@@ -814,7 +814,7 @@ export function ScreenerView({
               setActivePreset('');
               setFilters((prev) => ({ ...prev, sortBy: col, sortDir: dir, page: 1 }));
             }}
-            className="min-h-[34px] px-2 text-xs rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-900 dark:text-[#F8FAFC]"
+            className="min-h-[34px] px-2 text-xs e6-card rounded-[12px] text-[var(--e6-ink)]"
           >
             <option value="turnoverCr:desc">Turnover: High to Low</option>
             <option value="changePct:desc">Top Gainers</option>
@@ -830,12 +830,12 @@ export function ScreenerView({
 
       {/* Error State */}
       {error && (
-        <div className="p-4 rounded-xl border border-red-500/40 bg-red-50 dark:bg-[#EF4444]/10 text-sm text-red-700 dark:text-[#EF4444] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-4 rounded-xl border border-[color-mix(in_srgb,var(--si-neg)_34%,transparent)] bg-[var(--si-neg-soft)] text-sm text-[var(--si-neg)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <span>{error}</span>
           <button
             type="button"
             onClick={() => void fetchStocks(true)}
-            className="min-h-[36px] px-3 text-xs font-semibold rounded-lg border border-red-500/40 hover:bg-red-500/10 cursor-pointer self-start"
+            className="min-h-[36px] px-3 text-xs font-semibold rounded-lg border border-red-500/40 hover:bg-[var(--si-neg-soft)] cursor-pointer self-start"
           >
             Retry
           </button>
@@ -844,24 +844,24 @@ export function ScreenerView({
 
       {/* Loading Skeleton */}
       {loading && !data && (
-        <div className="p-12 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-[#94A3B8]">
-          <Loader2 className="w-6 h-6 animate-spin text-[#3B82F6]" aria-hidden="true" />
+        <div className="p-12 e6-card flex flex-col items-center justify-center gap-3 text-[var(--e6-muted)]">
+          <Loader2 className="w-6 h-6 animate-spin text-[var(--e6-accent)]" aria-hidden="true" />
           <p className="text-sm">Downloading official NSE &amp; BSE bhavcopy archives...</p>
         </div>
       )}
 
       {/* Desktop Sortable Table */}
       {data && data.items.length > 0 && (
-        <div className="hidden md:block rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] overflow-hidden">
+        <div className="hidden md:block e6-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#111827] text-[11px] uppercase tracking-wider text-slate-500 dark:text-[#94A3B8]">
+                <tr className="border-b border-[var(--e6-edge)] bg-[var(--e6-pocket)] text-[11px] uppercase tracking-wider text-[var(--e6-muted)]">
                   <th className="py-3 px-4 font-semibold">
                     <button
                       type="button"
                       onClick={() => toggleSort('symbol')}
-                      className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-900 dark:hover:text-[#F8FAFC]"
+                      className="inline-flex items-center gap-1 cursor-pointer hover:text-[var(--e6-ink)]"
                     >
                       Stock / Company {renderSortIcon('symbol')}
                     </button>
@@ -870,7 +870,7 @@ export function ScreenerView({
                     <button
                       type="button"
                       onClick={() => toggleSort('close')}
-                      className="inline-flex items-center gap-1 ml-auto cursor-pointer hover:text-slate-900 dark:hover:text-[#F8FAFC]"
+                      className="inline-flex items-center gap-1 ml-auto cursor-pointer hover:text-[var(--e6-ink)]"
                     >
                       Close (₹) {renderSortIcon('close')}
                     </button>
@@ -879,7 +879,7 @@ export function ScreenerView({
                     <button
                       type="button"
                       onClick={() => toggleSort('changePct')}
-                      className="inline-flex items-center gap-1 ml-auto cursor-pointer hover:text-slate-900 dark:hover:text-[#F8FAFC]"
+                      className="inline-flex items-center gap-1 ml-auto cursor-pointer hover:text-[var(--e6-ink)]"
                     >
                       Chg % {renderSortIcon('changePct')}
                     </button>
@@ -888,7 +888,7 @@ export function ScreenerView({
                     <button
                       type="button"
                       onClick={() => toggleSort('dayRangePct')}
-                      className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-900 dark:hover:text-[#F8FAFC]"
+                      className="inline-flex items-center gap-1 cursor-pointer hover:text-[var(--e6-ink)]"
                     >
                       Day Range {renderSortIcon('dayRangePct')}
                     </button>
@@ -897,7 +897,7 @@ export function ScreenerView({
                     <button
                       type="button"
                       onClick={() => toggleSort('volume')}
-                      className="inline-flex items-center gap-1 ml-auto cursor-pointer hover:text-slate-900 dark:hover:text-[#F8FAFC]"
+                      className="inline-flex items-center gap-1 ml-auto cursor-pointer hover:text-[var(--e6-ink)]"
                     >
                       Volume {renderSortIcon('volume')}
                     </button>
@@ -906,7 +906,7 @@ export function ScreenerView({
                     <button
                       type="button"
                       onClick={() => toggleSort('turnoverCr')}
-                      className="inline-flex items-center gap-1 ml-auto cursor-pointer hover:text-slate-900 dark:hover:text-[#F8FAFC]"
+                      className="inline-flex items-center gap-1 ml-auto cursor-pointer hover:text-[var(--e6-ink)]"
                     >
                       Turnover (Cr) {renderSortIcon('turnoverCr')}
                     </button>
@@ -915,7 +915,7 @@ export function ScreenerView({
                     <button
                       type="button"
                       onClick={() => toggleSort('deliveryPct')}
-                      className="inline-flex items-center gap-1 ml-auto cursor-pointer hover:text-slate-900 dark:hover:text-[#F8FAFC]"
+                      className="inline-flex items-center gap-1 ml-auto cursor-pointer hover:text-[var(--e6-ink)]"
                     >
                       Delivery % {renderSortIcon('deliveryPct')}
                     </button>
@@ -923,7 +923,7 @@ export function ScreenerView({
                   <th className="py-3 px-3 font-semibold text-right w-14">List</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-[#253249] text-sm">
+              <tbody className="divide-y divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)] text-sm">
                 {displayItems.map((s) => {
                   const saved = watchlistSymbols.includes(s.symbol);
                   const pos = s.changePct > 0;
@@ -933,69 +933,69 @@ export function ScreenerView({
                     <tr
                       key={s.id}
                       onClick={() => setSelectedStock(s)}
-                      className="hover:bg-slate-50 dark:hover:bg-[#1E293B]/60 transition-colors cursor-pointer"
+                      className="hover:bg-[color-mix(in_srgb,var(--e6-ink)_3.5%,transparent)] transition-colors cursor-pointer"
                     >
                       <td className="py-2.5 px-4 max-w-[300px]">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+                          <span className="font-mono font-semibold text-[var(--e6-ink)] truncate">
                             {s.symbol}
                           </span>
-                          <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#0B1120] text-slate-600 dark:text-[#94A3B8] shrink-0">
+                          <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-[var(--e6-well)] text-[var(--e6-ink-2)] shrink-0">
                             {s.exchanges}
                           </span>
                           {s.segment === 'SME' && (
-                            <span className="text-[10px] font-semibold text-amber-700 dark:text-[#F59E0B] shrink-0">
+                            <span className="text-[10px] font-semibold text-[var(--si-warn)] shrink-0">
                               SME
                             </span>
                           )}
                           {hasDossier && (
                             <FileText
-                              className="w-3.5 h-3.5 text-[#3B82F6] shrink-0"
+                              className="w-3.5 h-3.5 text-[var(--e6-accent)] shrink-0"
                               aria-label="Full dossier available"
                             />
                           )}
                         </div>
-                        <p className="text-xs text-slate-500 dark:text-[#94A3B8] truncate">
+                        <p className="text-xs text-[var(--e6-muted)] truncate">
                           {s.name}
                           {s.bseCode ? ` · ${s.bseCode}` : ''}
                           {s.nseSeries ? ` · ${s.nseSeries}` : s.bseGroup ? ` · Grp ${s.bseGroup}` : ''}
                         </p>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-medium text-slate-900 dark:text-[#F8FAFC]">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-medium text-[var(--e6-ink)]">
                         ₹{fmtNum(s.close)}
                       </td>
                       <td
                         className={`py-2.5 px-3 text-right font-mono tabular-nums font-semibold ${
                           pos
-                            ? 'text-emerald-600 dark:text-[#22C55E]'
+                            ? 'text-[var(--si-pos)]'
                             : neg
-                            ? 'text-red-600 dark:text-[#EF4444]'
-                            : 'text-slate-500 dark:text-[#94A3B8]'
+                            ? 'text-[var(--si-neg)]'
+                            : 'text-[var(--e6-muted)]'
                         }`}
                       >
                         {fmtPct(s.changePct)}
                       </td>
                       <td className="py-2.5 px-3">
-                        <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-slate-500 dark:text-[#94A3B8] mb-1">
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-[var(--e6-muted)] mb-1">
                           <span>{fmtNum(s.low, 1)}</span>
                           <span>{fmtNum(s.high, 1)}</span>
                         </div>
-                        <div className="relative h-1.5 rounded-full bg-slate-200 dark:bg-[#0B1120]">
+                        <div className="relative h-1.5 rounded-full bg-[var(--e6-well)]">
                           <div
-                            className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-[#172033] ${
-                              pos ? 'bg-emerald-500' : neg ? 'bg-red-500' : 'bg-slate-400'
+                            className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full border-2 border-[var(--e6-tile-top)] ${
+                              pos ? 'bg-[var(--si-pos)]' : neg ? 'bg-[var(--si-neg)]' : 'bg-[var(--e6-faint)]'
                             }`}
                             style={{ left: `${s.dayRangePct}%` }}
                           />
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-[var(--e6-ink-2)]">
                         {fmtCompactVol(s.volume)}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-[var(--e6-ink-2)]">
                         ₹{fmtNum(s.turnoverCr, 2)}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--e6-ink-2)]">
                         {s.deliveryPct !== null ? `${s.deliveryPct.toFixed(1)}%` : '—'}
                       </td>
                       <td className="py-2.5 px-3 text-right">
@@ -1009,7 +1009,7 @@ export function ScreenerView({
                               }}
                               aria-label={`Open option chain for ${s.symbol}`}
                               title={`Open Option Chain for ${s.symbol}`}
-                              className="min-h-[30px] px-2 inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-[#253249] text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:border-[#3B82F6] hover:text-[#3B82F6] cursor-pointer whitespace-nowrap"
+                              className="min-h-[30px] px-2 inline-flex items-center gap-1 rounded-md border border-[var(--e6-edge)] text-[11px] font-semibold text-[var(--e6-ink-2)] hover:border-[var(--e6-inlay)] hover:text-[var(--e6-accent)] cursor-pointer whitespace-nowrap"
                             >
                               <Layers className="w-3 h-3" aria-hidden="true" />
                               <span>Chain</span>
@@ -1034,7 +1034,7 @@ export function ScreenerView({
                             aria-label={saved ? `Remove ${s.symbol} from watchlist` : `Add ${s.symbol} to watchlist`}
                             className={`min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg cursor-pointer ${
                               saved
-                                ? 'text-[#3B82F6] bg-[#3B82F6]/10'
+                                ? 'text-[var(--e6-accent)] bg-[var(--si-violet-soft)]'
                                 : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
                             }`}
                           >
@@ -1074,40 +1074,40 @@ export function ScreenerView({
                     setSelectedStock(s);
                   }
                 }}
-                className="p-3.5 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] space-y-2.5 cursor-pointer"
+                className="p-3.5 e6-card space-y-2.5 cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-mono text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">
+                      <span className="font-mono text-sm font-bold text-[var(--e6-ink)]">
                         {s.symbol}
                       </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#0B1120] text-slate-600 dark:text-[#94A3B8]">
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--e6-well)] text-[var(--e6-ink-2)]">
                         {s.exchanges}
                       </span>
                       {s.segment === 'SME' && (
-                        <span className="text-[10px] font-semibold text-amber-700 dark:text-[#F59E0B]">
+                        <span className="text-[10px] font-semibold text-[var(--si-warn)]">
                           SME
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-[#94A3B8] truncate mt-0.5">
+                    <p className="text-xs text-[var(--e6-muted)] truncate mt-0.5">
                       {s.name}
                     </p>
                   </div>
 
                   <div className="flex items-start gap-2 shrink-0">
                     <div className="text-right">
-                      <p className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+                      <p className="font-mono text-sm font-semibold tabular-nums text-[var(--e6-ink)]">
                         ₹{fmtNum(s.close)}
                       </p>
                       <p
                         className={`font-mono text-xs font-semibold tabular-nums ${
                           pos
-                            ? 'text-emerald-600 dark:text-[#22C55E]'
+                            ? 'text-[var(--si-pos)]'
                             : neg
-                            ? 'text-red-600 dark:text-[#EF4444]'
-                            : 'text-slate-500 dark:text-[#94A3B8]'
+                            ? 'text-[var(--si-neg)]'
+                            : 'text-[var(--e6-muted)]'
                         }`}
                       >
                         {fmtPct(s.changePct)}
@@ -1132,8 +1132,8 @@ export function ScreenerView({
                       aria-label={saved ? `Remove ${s.symbol} from watchlist` : `Add ${s.symbol} to watchlist`}
                       className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg ${
                         saved
-                          ? 'text-[#3B82F6] bg-[#3B82F6]/10'
-                          : 'text-slate-400 border border-slate-200 dark:border-[#253249]'
+                          ? 'text-[var(--e6-accent)] bg-[var(--si-violet-soft)]'
+                          : 'text-slate-400 border border-[var(--e6-edge)]'
                       }`}
                     >
                       {saved ? (
@@ -1145,28 +1145,28 @@ export function ScreenerView({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-[#253249]/70 text-xs">
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[color-mix(in_srgb,var(--e6-ink)_8%,transparent)] text-xs">
                   <div>
-                    <span className="block text-[10px] text-slate-500 dark:text-[#94A3B8]">
+                    <span className="block text-[10px] text-[var(--e6-muted)]">
                       Turnover
                     </span>
-                    <span className="font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
+                    <span className="font-mono tabular-nums font-medium text-[var(--e6-ink)]">
                       ₹{fmtNum(s.turnoverCr, 2)} Cr
                     </span>
                   </div>
                   <div>
-                    <span className="block text-[10px] text-slate-500 dark:text-[#94A3B8]">
+                    <span className="block text-[10px] text-[var(--e6-muted)]">
                       Volume
                     </span>
-                    <span className="font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
+                    <span className="font-mono tabular-nums font-medium text-[var(--e6-ink)]">
                       {fmtCompactVol(s.volume)}
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="block text-[10px] text-slate-500 dark:text-[#94A3B8]">
+                    <span className="block text-[10px] text-[var(--e6-muted)]">
                       Delivery
                     </span>
-                    <span className="font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
+                    <span className="font-mono tabular-nums font-medium text-[var(--e6-ink)]">
                       {s.deliveryPct !== null ? `${s.deliveryPct.toFixed(1)}%` : '—'}
                     </span>
                   </div>
@@ -1179,7 +1179,7 @@ export function ScreenerView({
                         e.stopPropagation();
                         onOpenOptionChain(s.symbol);
                       }}
-                      className="min-h-[34px] px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#253249] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#3B82F6] hover:text-[#3B82F6] cursor-pointer"
+                      className="min-h-[34px] px-3 inline-flex items-center gap-1.5 rounded-lg border border-[var(--e6-edge)] text-xs font-semibold text-[var(--e6-ink-2)] hover:border-[var(--e6-inlay)] hover:text-[var(--e6-accent)] cursor-pointer"
                     >
                       <Layers className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Option Chain</span>
@@ -1194,14 +1194,14 @@ export function ScreenerView({
 
       {/* Empty Search Result */}
       {data && data.items.length === 0 && !loading && (
-        <div className="p-10 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-center space-y-2">
-          <p className="text-sm font-medium text-slate-900 dark:text-[#F8FAFC]">
+        <div className="p-10 e6-card text-center space-y-2">
+          <p className="text-sm font-medium text-[var(--e6-ink)]">
             No NSE or BSE stocks match your current filters.
           </p>
           <button
             type="button"
             onClick={resetAll}
-            className="min-h-[38px] px-4 text-xs font-semibold rounded-lg bg-[#3B82F6] text-white cursor-pointer"
+            className="min-h-[38px] px-4 text-xs font-semibold rounded-lg e6-key cursor-pointer"
           >
             Reset Filters
           </button>
@@ -1211,13 +1211,13 @@ export function ScreenerView({
       {/* Pagination */}
       {data && data.total > 0 && (
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-[#94A3B8]">
+          <div className="flex items-center gap-2 text-xs text-[var(--e6-ink-2)]">
             <span>Rows per page:</span>
             <select
               aria-label="Rows per page"
               value={filters.limit}
               onChange={(e) => updateFilter('limit', Number(e.target.value))}
-              className="min-h-[34px] px-2 rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-900 dark:text-[#F8FAFC]"
+              className="min-h-[34px] px-2 e6-card rounded-[12px] text-[var(--e6-ink)]"
             >
               <option value={25}>25</option>
               <option value={50}>50</option>
@@ -1230,19 +1230,19 @@ export function ScreenerView({
               type="button"
               disabled={data.page <= 1 || loading}
               onClick={() => updateFilter('page', data.page - 1)}
-              className="min-h-[38px] px-3 inline-flex items-center gap-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] disabled:opacity-40 cursor-pointer"
+              className="min-h-[38px] px-3 inline-flex items-center gap-1 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] disabled:opacity-40 cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
               <span>Prev</span>
             </button>
-            <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-[#94A3B8] px-2">
+            <span className="text-xs font-mono tabular-nums text-[var(--e6-ink-2)] px-2">
               {data.page} / {data.totalPages}
             </span>
             <button
               type="button"
               disabled={data.page >= data.totalPages || loading}
               onClick={() => updateFilter('page', data.page + 1)}
-              className="min-h-[38px] px-3 inline-flex items-center gap-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] disabled:opacity-40 cursor-pointer"
+              className="min-h-[38px] px-3 inline-flex items-center gap-1 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] disabled:opacity-40 cursor-pointer"
             >
               <span>Next</span>
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
@@ -1252,7 +1252,7 @@ export function ScreenerView({
       )}
 
       {/* Honest Data Provenance Footer */}
-      <p className="text-[11px] leading-relaxed text-slate-500 dark:text-[#94A3B8] border-t border-slate-200 dark:border-[#253249] pt-3">
+      <p className="text-[11px] leading-relaxed text-[var(--e6-muted)] border-t border-[var(--e6-edge)] pt-3">
         Source: Official NSE India Equity Master (<span className="font-mono">EQUITY_L.csv</span>) &amp;
         Full Bhavdata (<span className="font-mono">sec_bhavdata_full</span>) merged with BSE Official
         UDiFF Bhavcopy (<span className="font-mono">BhavCopy_BSE_CM</span>). Figures represent the latest
@@ -1347,67 +1347,67 @@ function StockSnapshotModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-xl max-h-[88vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#111827] p-5 space-y-4 thin-scroll"
+        className="w-full sm:max-w-xl max-h-[88vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--e6-edge)] bg-[var(--e6-tile-top)] p-5 space-y-4 thin-scroll"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="font-display text-xl font-bold text-slate-900 dark:text-[#F8FAFC]">
+              <h2 className="font-display text-xl font-bold text-[var(--e6-ink)]">
                 {s.symbol}
               </h2>
-              <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-[#172033] text-slate-700 dark:text-slate-300">
+              <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-[var(--e6-well)] text-[var(--e6-ink-2)]">
                 {s.exchanges}
               </span>
-              <span className="text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+              <span className="text-[11px] font-medium text-[var(--e6-muted)]">
                 {s.segment === 'MAINBOARD' ? 'Mainboard' : s.segment === 'SME' ? 'SME Board' : 'Other'}
               </span>
             </div>
-            <p className="mt-0.5 text-sm text-slate-600 dark:text-[#94A3B8]">{s.name}</p>
+            <p className="mt-0.5 text-sm text-[var(--e6-ink-2)]">{s.name}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close stock snapshot"
-            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-[#253249] text-slate-500 hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer shrink-0"
+            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-[var(--e6-edge)] text-slate-500 hover:text-[var(--e6-ink)] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         {/* Price + Day Range */}
-        <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#172033] border border-slate-200 dark:border-[#253249] space-y-3">
+        <div className="p-4 rounded-xl bg-[var(--e6-pocket)] border border-[var(--e6-edge)] space-y-3">
           <div className="flex items-baseline justify-between gap-3 flex-wrap">
             <div className="flex items-baseline gap-2.5">
-              <span className="font-display text-2xl sm:text-3xl font-bold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+              <span className="font-display text-2xl sm:text-3xl font-bold tabular-nums text-[var(--e6-ink)]">
                 ₹{fmtNum(s.close)}
               </span>
               <span
                 className={`font-mono text-sm font-semibold tabular-nums ${
                   pos
-                    ? 'text-emerald-600 dark:text-[#22C55E]'
+                    ? 'text-[var(--si-pos)]'
                     : neg
-                    ? 'text-red-600 dark:text-[#EF4444]'
-                    : 'text-slate-500 dark:text-[#94A3B8]'
+                    ? 'text-[var(--si-neg)]'
+                    : 'text-[var(--e6-muted)]'
                 }`}
               >
                 {s.change > 0 ? '+' : ''}
                 {fmtNum(s.change)} ({fmtPct(s.changePct)})
               </span>
             </div>
-            <span className="font-mono text-[11px] text-slate-500 dark:text-[#94A3B8]">
+            <span className="font-mono text-[11px] text-[var(--e6-muted)]">
               EOD {s.tradeDate}
             </span>
           </div>
 
           <div>
-            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500 dark:text-[#94A3B8] mb-1">
+            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[var(--e6-muted)] mb-1">
               <span>Low ₹{fmtNum(s.low)}</span>
               <span>Day Range ({s.dayRangePct.toFixed(0)}%)</span>
               <span>High ₹{fmtNum(s.high)}</span>
             </div>
-            <div className="relative h-2 rounded-full bg-slate-200 dark:bg-[#0B1120]">
+            <div className="relative h-2 rounded-full bg-slate-200 dark:bg-[var(--e6-well)]">
               <div
-                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-[#172033] ${
+                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-2 border-[var(--e6-tile-top)] ${
                   pos ? 'bg-emerald-500' : neg ? 'bg-red-500' : 'bg-slate-400'
                 }`}
                 style={{ left: `${s.dayRangePct}%` }}
@@ -1433,12 +1433,12 @@ function StockSnapshotModal({
           ].map((m) => (
             <div
               key={m.label}
-              className="p-2.5 rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033]"
+              className="p-2.5 e6-card rounded-[12px]"
             >
-              <span className="block text-[10px] text-slate-500 dark:text-[#94A3B8]">
+              <span className="block text-[10px] text-[var(--e6-muted)]">
                 {m.label}
               </span>
-              <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+              <span className="font-mono font-semibold tabular-nums text-[var(--e6-ink)]">
                 {m.value}
               </span>
             </div>
@@ -1447,43 +1447,43 @@ function StockSnapshotModal({
 
         {/* Dual-Listed NSE vs BSE Quote Comparison */}
         {s.exchanges === 'NSE+BSE' && s.nseClose !== undefined && s.bseClose !== undefined && (
-          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#172033] space-y-2">
+          <div className="p-3.5 rounded-xl border border-[var(--e6-edge)] bg-[var(--e6-pocket)] space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+              <span className="font-semibold text-[var(--e6-ink)]">
                 NSE vs BSE Close Comparison
               </span>
               {spread !== null && (
-                <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                <span className="font-mono tabular-nums text-[11px] text-[var(--e6-muted)]">
                   Spread: {spread >= 0 ? '+' : ''}₹{fmtNum(spread)}
                 </span>
               )}
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <p className="text-[10px] font-semibold text-slate-500 dark:text-[#94A3B8]">
+                <p className="text-[10px] font-semibold text-[var(--e6-muted)]">
                   NSE ({s.nseSeries ?? 'EQ'})
                 </p>
-                <p className="font-mono font-semibold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+                <p className="font-mono font-semibold tabular-nums text-[var(--e6-ink)]">
                   ₹{fmtNum(s.nseClose)}{' '}
                   <span className="font-normal text-slate-500">
                     ({fmtPct(s.nseChangePct ?? 0)})
                   </span>
                 </p>
-                <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#94A3B8]">
+                <p className="font-mono text-[11px] tabular-nums text-[var(--e6-muted)]">
                   Turnover ₹{fmtNum(s.nseTurnoverCr ?? 0)} Cr
                 </p>
               </div>
               <div>
-                <p className="text-[10px] font-semibold text-slate-500 dark:text-[#94A3B8]">
+                <p className="text-[10px] font-semibold text-[var(--e6-muted)]">
                   BSE (Group {s.bseGroup ?? '-'} · {s.bseCode})
                 </p>
-                <p className="font-mono font-semibold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+                <p className="font-mono font-semibold tabular-nums text-[var(--e6-ink)]">
                   ₹{fmtNum(s.bseClose)}{' '}
                   <span className="font-normal text-slate-500">
                     ({fmtPct(s.bseChangePct ?? 0)})
                   </span>
                 </p>
-                <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#94A3B8]">
+                <p className="font-mono text-[11px] tabular-nums text-[var(--e6-muted)]">
                   Turnover ₹{fmtNum(s.bseTurnoverCr ?? 0)} Cr
                 </p>
               </div>
@@ -1492,7 +1492,7 @@ function StockSnapshotModal({
         )}
 
         {/* Listing Metadata */}
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-slate-500 dark:text-[#94A3B8]">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-[var(--e6-muted)]">
           {s.isin && <span>ISIN: {s.isin}</span>}
           {s.bseCode && <span>BSE: {s.bseCode}</span>}
           {s.nseSeries && <span>Series: {s.nseSeries}</span>}
@@ -1507,7 +1507,7 @@ function StockSnapshotModal({
           <button
             type="button"
             onClick={onAskAi}
-            className="flex-1 min-h-[44px] px-4 inline-flex items-center justify-center gap-2 text-sm font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white cursor-pointer"
+            className="flex-1 min-h-[44px] px-4 inline-flex items-center justify-center gap-2 text-sm font-semibold rounded-lg e6-key cursor-pointer"
           >
             <Sparkles className="w-4 h-4" aria-hidden="true" />
             <span>Research {s.symbol} with AI</span>
@@ -1517,8 +1517,8 @@ function StockSnapshotModal({
             onClick={onToggleWatchlist}
             className={`min-h-[44px] px-4 inline-flex items-center justify-center gap-2 text-sm font-semibold rounded-lg border cursor-pointer ${
               saved
-                ? 'border-[#3B82F6] bg-[#3B82F6]/10 text-[#3B82F6]'
-                : 'border-slate-200 dark:border-[#253249] text-slate-800 dark:text-[#F8FAFC] hover:border-[#3B82F6]'
+                ? 'border-[var(--e6-inlay)] bg-[var(--si-violet-soft)] text-[var(--e6-accent)]'
+                : 'border-[var(--e6-edge)] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)]'
             }`}
           >
             {saved ? (
@@ -1539,9 +1539,9 @@ function StockSnapshotModal({
           <button
             type="button"
             onClick={onOpenOptionChain}
-            className="w-full min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] text-slate-800 dark:text-[#F8FAFC] hover:border-[#3B82F6] cursor-pointer"
+            className="w-full min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg border border-[var(--e6-edge)] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] cursor-pointer"
           >
-            <Layers className="w-3.5 h-3.5 text-[#3B82F6]" aria-hidden="true" />
+            <Layers className="w-3.5 h-3.5 text-[var(--e6-accent)]" aria-hidden="true" />
             <span>Analyze {s.symbol} Option Chain &amp; Call Strikes</span>
           </button>
         )}
@@ -1550,9 +1550,9 @@ function StockSnapshotModal({
           <button
             type="button"
             onClick={() => onOpenDossier(featuredEvent.id)}
-            className="w-full min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 hover:border-[#3B82F6] cursor-pointer"
+            className="w-full min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg border border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:border-[var(--e6-inlay)] cursor-pointer"
           >
-            <FileText className="w-3.5 h-3.5 text-[#3B82F6]" aria-hidden="true" />
+            <FileText className="w-3.5 h-3.5 text-[var(--e6-accent)]" aria-hidden="true" />
             <span>Open Full 10-Tab Research Dossier (Demo Case Study)</span>
           </button>
         )}

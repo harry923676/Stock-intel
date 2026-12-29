@@ -57,7 +57,7 @@ export function AuthButton({ onOpenWatchlists }: AuthButtonProps) {
     return (
       <div
         aria-hidden="true"
-        className="h-[38px] w-[86px] rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-100/60 dark:bg-[#172033]/60 animate-pulse"
+        className="h-[34px] w-[86px] e6-pocket animate-pulse rounded-[10px]"
       />
     );
   }
@@ -69,10 +69,10 @@ export function AuthButton({ onOpenWatchlists }: AuthButtonProps) {
         onClick={() => void signInWithGoogle()}
         disabled={signingIn}
         aria-label="Sign in with Google"
-        className="min-h-[38px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:border-[#3B82F6] disabled:opacity-60 whitespace-nowrap cursor-pointer"
+        className="min-h-[34px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-xs e6-key-quiet disabled:opacity-60 whitespace-nowrap"
       >
         {signingIn ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3B82F6]" aria-hidden="true" />
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--e6-accent)]" aria-hidden="true" />
         ) : (
           <GoogleLogo className="w-3.5 h-3.5 shrink-0" />
         )}
@@ -94,7 +94,7 @@ export function AuthButton({ onOpenWatchlists }: AuthButtonProps) {
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={`Account menu for ${labelName}`}
-        className="min-h-[38px] pl-1.5 pr-2 sm:pr-2.5 inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-800 dark:text-[#F8FAFC] hover:border-[#3B82F6] cursor-pointer"
+        className="min-h-[34px] pl-1.5 pr-2.5 inline-flex items-center gap-2 e6-key-quiet"
       >
         {safePhoto ? (
           <img
@@ -104,7 +104,7 @@ export function AuthButton({ onOpenWatchlists }: AuthButtonProps) {
             referrerPolicy="no-referrer"
           />
         ) : (
-          <span className="w-6 h-6 rounded-full bg-[#3B82F6] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+          <span className="w-6 h-6 rounded-full bg-[var(--e6-key)] text-[var(--e6-key-ink)] text-[11px] font-bold flex items-center justify-center shrink-0">
             {initial}
           </span>
         )}
@@ -116,16 +116,16 @@ export function AuthButton({ onOpenWatchlists }: AuthButtonProps) {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 mt-2 w-60 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#111827] shadow-lg p-3 space-y-2.5 z-50"
+          className="absolute right-0 mt-2.5 w-60 e6-card p-3 space-y-2.5 z-50"
         >
-          <div className="min-w-0 pb-2 border-b border-slate-200 dark:border-[#253249]">
-            <p className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+          <div className="min-w-0 pb-2 border-b e6-divider">
+            <p className="text-xs font-semibold text-[var(--e6-ink)] truncate">
               {labelName}
             </p>
-            <p className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate">
+            <p className="text-[11px] text-[var(--e6-muted)] truncate">
               {user.email}
             </p>
-            <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-[#22C55E]">
+            <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--si-pos)]">
               <Cloud className="w-3 h-3" aria-hidden="true" />
               Cloud sync active
             </p>
@@ -138,7 +138,7 @@ export function AuthButton({ onOpenWatchlists }: AuthButtonProps) {
                 setOpen(false);
                 onOpenWatchlists();
               }}
-              className="w-full min-h-[36px] px-2.5 text-left text-xs font-medium rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#172033] cursor-pointer"
+              className="w-full min-h-[36px] px-2.5 text-left text-xs font-medium rounded-[9px] text-[var(--e6-ink-2)] hover:text-[var(--e6-ink)] hover:bg-[color-mix(in_srgb,var(--e6-ink)_5%,transparent)] cursor-pointer"
             >
               Manage Watchlists
             </button>
@@ -150,7 +150,7 @@ export function AuthButton({ onOpenWatchlists }: AuthButtonProps) {
               setOpen(false);
               void signOutUser();
             }}
-            className="w-full min-h-[36px] px-2.5 inline-flex items-center gap-2 text-xs font-medium rounded-lg text-red-600 dark:text-[#EF4444] hover:bg-red-50 dark:hover:bg-[#EF4444]/10 cursor-pointer"
+            className="w-full min-h-[36px] px-2.5 inline-flex items-center gap-2 text-xs font-medium rounded-[9px] text-[var(--si-neg)] hover:bg-[var(--si-neg-soft)] cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Sign out</span>

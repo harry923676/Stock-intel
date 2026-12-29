@@ -67,7 +67,7 @@ import type {
 
 const STORAGE_KEY_WATCHLISTS = 'stockintel_watchlists_v1';
 const STORAGE_KEY_ALERTS = 'stockintel_alerts_v1';
-const STORAGE_KEY_THEME = 'stockintel_theme_v1';
+const STORAGE_KEY_THEME = 'stockintel_theme_v2';
 const STORAGE_KEY_TZ = 'stockintel_tz_v1';
 
 const DEFAULT_WATCHLISTS: Watchlist[] = [
@@ -94,7 +94,7 @@ export default function App() {
     clearAuthError,
   } = useAuth();
   const [theme, setTheme] = useState<'dark' | 'light'>(() =>
-    loadJson<'dark' | 'light'>(STORAGE_KEY_THEME, 'dark')
+    loadJson<'dark' | 'light'>(STORAGE_KEY_THEME, 'light')
   );
   const [timeZone, setTimeZone] = useState<TimeZoneCode>(() =>
     loadJson<TimeZoneCode>(STORAGE_KEY_TZ, 'IST')
@@ -262,11 +262,15 @@ export default function App() {
     };
   }, [user, smartApiStatus?.connected, fetchLiveIndices]);
 
-  // Sync Tailwind v4 .dark class on <html>
+  // Sync Tailwind v4 .dark class on <html> and theme-color meta
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#0D0A12' : '#E3D2F8');
+    }
     try {
       window.localStorage.setItem(STORAGE_KEY_THEME, JSON.stringify(theme));
     } catch {
@@ -959,20 +963,21 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC] flex">
-      {/* Desktop Sidebar (240px) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 border-r border-slate-200 dark:border-[#253249] bg-white dark:bg-[#111827] sticky top-0 h-screen">
-        <div className="h-14 px-5 flex items-center border-b border-slate-200 dark:border-[#253249]">
+    <div className="min-h-screen bg-[var(--e6-table)] text-[var(--e6-ink)] flex lg:p-3 lg:gap-3">
+      {/* Desktop Tactile Slab Sidebar (244px) */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-[244px] lg:shrink-0 e6-slab sticky top-3 h-[calc(100vh-24px)] overflow-hidden">
+        <div className="h-14 px-5 flex items-center gap-2.5 border-b e6-divider">
+          <span className="w-2.5 h-2.5 rounded-[4px] bg-[var(--e6-key)] shadow-[0_0_0_1px_var(--e6-key-rim),inset_0_1px_0_#ffffff99]" aria-hidden="true" />
           <button
             type="button"
             onClick={() => setView('dashboard')}
-            className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-[#F8FAFC] whitespace-nowrap cursor-pointer"
+            className="font-display text-[17px] font-extrabold tracking-[-0.02em] text-[var(--e6-ink)] whitespace-nowrap cursor-pointer"
           >
             StockIntel AI
           </button>
         </div>
 
-        <nav aria-label="Main navigation" className="flex-1 p-3 space-y-1 overflow-y-auto">
+        <nav aria-label="Main navigation" className="flex-1 p-3 space-y-1.5 overflow-y-auto thin-scroll">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = view === item.id;
@@ -980,96 +985,114 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
+                data-active={active ? 'true' : undefined}
+                aria-pressed={active}
                 onClick={() => setView(item.id)}
-                className={`w-full min-h-[42px] px-3 py-2 flex items-center gap-3 text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                className={`w-full min-h-[40px] px-3 py-2 flex items-center justify-between gap-2 text-[13px] whitespace-nowrap cursor-pointer transition-all ${
                   active
-                    ? 'bg-[#3B82F6]/12 text-[#3B82F6] dark:bg-[#3B82F6]/18 dark:text-[#60A5FA]'
-                    : 'text-slate-600 dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-[#172033] hover:text-slate-900 dark:hover:text-[#F8FAFC]'
+                    ? 'e6-key-quiet text-[var(--e6-ink)] font-semibold'
+                    : 'rounded-[10px] text-[var(--e6-ink-2)] hover:text-[var(--e6-ink)] hover:bg-[color-mix(in_srgb,var(--e6-ink)_4%,transparent)] font-medium'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${active ? 'text-[var(--e6-accent)]' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                <span className="e6-led" data-on={active ? 'true' : 'false'} aria-hidden="true" />
               </button>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 dark:border-[#253249] text-[11px] text-slate-500 dark:text-[#94A3B8] space-y-1">
-          <p
-            className={`font-semibold ${
-              smartApiStatus?.connected
-                ? 'text-emerald-600 dark:text-[#22C55E]'
-                : 'text-sky-600 dark:text-[#38BDF8]'
-            }`}
-          >
-            {smartApiStatus?.connected
-              ? 'Angel One Live Feed'
-              : displayedIndices.some((i) => i.status === 'NSE Live')
-              ? 'NSE Live + Exchange EOD'
-              : 'Real Market + NSE/BSE EOD'}
-          </p>
-          <p>
-            {smartApiStatus?.connected
-              ? '15s live broker ticks + exchange archives. AI uses web grounding.'
-              : '15s NSE live / market refresh + NSE/BSE Bhavcopy close. AI uses web grounding.'}
-          </p>
+        <div className="p-3.5 border-t e6-divider">
+          <div className="e6-pocket p-3 text-[11px] text-[var(--e6-muted)] space-y-1">
+            <p className="font-semibold flex items-center gap-2 text-[var(--e6-ink)]">
+              <span
+                className={
+                  smartApiStatus?.connected || displayedIndices.some((i) => i.status === 'NSE Live')
+                    ? 'e6-led-sage'
+                    : 'e6-led'
+                }
+                aria-hidden="true"
+              />
+              <span className="truncate">
+                {smartApiStatus?.connected
+                  ? 'Angel One Live Feed'
+                  : displayedIndices.some((i) => i.status === 'NSE Live')
+                  ? 'NSE Live + Exchange EOD'
+                  : 'Real Market + EOD'}
+              </span>
+            </p>
+            <p className="leading-relaxed">
+              {smartApiStatus?.connected
+                ? '15s broker ticks + exchange archives. AI uses web grounding.'
+                : '15s NSE live refresh + Bhavcopy close. AI uses web grounding.'}
+            </p>
+          </div>
         </div>
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Compact Top Header: 52px on mobile so Top (52px) + Bottom Nav (60px) = 112px <= 15% of 844px */}
-        <header className="sticky top-0 z-30 h-[52px] lg:h-14 px-4 sm:px-6 flex items-center justify-between gap-4 border-b border-slate-200 dark:border-[#253249] bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md">
+      <div className="flex-1 min-w-0 flex flex-col gap-2.5 lg:gap-3">
+        {/* Compact Top Header Slab */}
+        <header className="sticky top-0 lg:top-3 z-30 h-[52px] lg:h-14 px-3 sm:px-5 flex items-center justify-between gap-4 e6-slab-compact rounded-none lg:rounded-[18px]">
           <button
             type="button"
             onClick={() => setView('dashboard')}
-            className="lg:hidden font-display text-base font-extrabold tracking-tight text-slate-900 dark:text-[#F8FAFC] whitespace-nowrap shrink-0 cursor-pointer"
+            className="lg:hidden flex items-center gap-2 font-display text-base font-extrabold tracking-[-0.02em] text-[var(--e6-ink)] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            StockIntel AI
+            <span className="w-2 h-2 rounded-[3px] bg-[var(--e6-key)] shadow-[0_0_0_1px_var(--e6-key-rim)]" aria-hidden="true" />
+            <span>StockIntel AI</span>
           </button>
 
-          <div className="hidden lg:flex items-center gap-2 text-xs text-slate-500 dark:text-[#94A3B8] whitespace-nowrap">
+          <div className="hidden lg:flex items-center gap-2 text-xs text-[var(--e6-muted)] whitespace-nowrap">
             <span>NSE / BSE Intelligence</span>
             <span aria-hidden="true">/</span>
-            <span className="font-medium text-slate-900 dark:text-[#F8FAFC] capitalize">
+            <span className="font-semibold text-[var(--e6-ink)]">
               {navItems.find((n) => n.id === view)?.label}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setTimeZone(timeZone === 'IST' ? 'UTC' : timeZone === 'UTC' ? 'EST' : 'IST')}
               aria-label={`Switch timezone from ${timeZone}`}
-              className="hidden sm:inline-flex min-h-[38px] px-2.5 items-center text-xs font-mono font-semibold rounded-lg border border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172033] whitespace-nowrap cursor-pointer"
+              className="hidden sm:inline-flex min-h-[34px] px-3 items-center text-[11px] font-mono font-semibold e6-key-quiet whitespace-nowrap"
             >
               {timeZone}
             </button>
+
             <button
               type="button"
+              role="switch"
+              aria-checked={theme === 'dark'}
+              aria-label={`Switch to ${theme === 'dark' ? 'light lavender' : 'dark obsidian'} theme`}
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#172033] cursor-pointer"
+              className="e6-switch"
             >
-              {theme === 'dark' ? (
-                <Sun className="w-4 h-4" aria-hidden="true" />
-              ) : (
-                <Moon className="w-4 h-4" aria-hidden="true" />
-              )}
+              <Sun className="e6-switch-sun" aria-hidden="true" />
+              <Moon className="e6-switch-moon" aria-hidden="true" />
+              <span className="e6-switch-knob" aria-hidden="true" />
             </button>
+
             <AuthButton onOpenWatchlists={() => setView('watchlist')} />
+
             <button
               type="button"
               onClick={() => setView('settings')}
               aria-label="Open settings and compliance"
-              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 cursor-pointer"
+              className="lg:hidden min-h-[36px] min-w-[36px] flex items-center justify-center e6-key-quiet"
             >
               <Settings className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </header>
 
-        {/* Scrollable Market Indices Strip */}
+        {/* Scrollable Recessed Market Indices Pocket */}
         <MarketTicker
           indices={displayedIndices}
           isLive={Boolean(liveIndices && liveIndices.length > 0)}
@@ -1079,8 +1102,8 @@ export default function App() {
           }}
         />
 
-        {/* Secondary Compact Links for Mobile/Tablet (Calendar & Accuracy) */}
-        <div className="lg:hidden flex items-center gap-2 px-4 pt-3 overflow-x-auto no-scrollbar">
+        {/* Secondary Compact Links for Mobile/Tablet */}
+        <div className="lg:hidden flex items-center gap-2 px-3 pt-1 overflow-x-auto no-scrollbar">
           {[
             { id: 'options' as NavView, label: 'Option Chain' },
             { id: 'analysis' as NavView, label: 'Stock Dossier' },
@@ -1091,11 +1114,10 @@ export default function App() {
             <button
               key={s.id}
               type="button"
+              aria-pressed={view === s.id}
               onClick={() => setView(s.id)}
-              className={`min-h-[34px] px-3 text-xs font-medium rounded-lg border whitespace-nowrap shrink-0 cursor-pointer ${
-                view === s.id
-                  ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                  : 'border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-600 dark:text-[#94A3B8]'
+              className={`min-h-[34px] px-3 text-xs whitespace-nowrap shrink-0 ${
+                view === s.id ? 'e6-key' : 'e6-key-quiet'
               }`}
             >
               {s.label}
@@ -1103,12 +1125,12 @@ export default function App() {
           ))}
         </div>
 
-        {/* Workspace Viewport */}
-        <main className="flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-24 lg:pb-8">
+        {/* Workspace Viewport Slab */}
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-24 lg:pb-8 e6-slab rounded-none lg:rounded-[24px]">
           {(authError || profileSyncError || syncError) && (
             <div
               role="alert"
-              className="mb-4 px-4 py-2.5 rounded-xl border border-red-500/40 bg-red-50 dark:bg-[#EF4444]/10 text-xs text-red-700 dark:text-[#EF4444] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+              className="mb-4 px-4 py-2.5 e6-card e6-card-rose text-xs text-[var(--si-neg)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
             >
               <span className="leading-relaxed">{authError || profileSyncError || syncError}</span>
               <div className="flex items-center gap-3 shrink-0">
@@ -1117,7 +1139,7 @@ export default function App() {
                     type="button"
                     disabled={profileSyncing}
                     onClick={() => void retryProfileSync()}
-                    className="min-h-[36px] px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold disabled:opacity-60 cursor-pointer"
+                    className="min-h-[36px] px-3 text-xs e6-key disabled:opacity-60"
                   >
                     {profileSyncing ? 'Retrying...' : 'Retry Sync'}
                   </button>
@@ -1139,7 +1161,7 @@ export default function App() {
           {syncNotice && (
             <div
               role="status"
-              className="mb-4 px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/10 text-xs text-emerald-700 dark:text-[#22C55E] flex items-center justify-between gap-3"
+              className="mb-4 px-4 py-2.5 e6-card e6-card-sage text-xs text-[var(--si-pos)] flex items-center justify-between gap-3"
             >
               <span>{syncNotice}</span>
               <button
@@ -1315,10 +1337,10 @@ export default function App() {
         </main>
       </div>
 
-      {/* Fixed Smartphone Bottom Thumb-Zone Tab Bar (60px height) */}
+      {/* Fixed Smartphone Bottom Thumb-Zone Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="mobile-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] pb-safe border-t border-slate-200 dark:border-[#253249] bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md grid grid-cols-5 items-center"
+        className="mobile-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] pb-safe e6-slab-compact rounded-none border-t e6-divider grid grid-cols-5 items-center"
       >
         {mobileTabs.map((t) => {
           const Icon = t.icon;
@@ -1332,7 +1354,7 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer ${
-                active ? 'text-[#3B82F6]' : 'text-slate-500 dark:text-[#94A3B8]'
+                active ? 'text-[var(--e6-accent)] font-semibold' : 'text-[var(--e6-muted)]'
               }`}
             >
               <Icon className="w-5 h-5" aria-hidden="true" />

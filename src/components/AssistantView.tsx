@@ -102,10 +102,10 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
     <div className="space-y-5 max-w-4xl">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-[#F8FAFC]">
+          <h1 className="font-display text-2xl font-bold text-[var(--e6-ink)]">
             AI Research Assistant
           </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-[#94A3B8]">
+          <p className="mt-1 text-sm text-[var(--e6-ink-2)]">
             Grounded market analysis separating verified facts, reasoning, and uncertainties.
           </p>
         </div>
@@ -113,7 +113,7 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
           aria-label="Stock context for assistant"
           value={symbol}
           onChange={(e) => setSymbol(e.target.value)}
-          className="min-h-[40px] px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-900 dark:text-[#F8FAFC]"
+          className="min-h-[40px] px-3 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)]"
         >
           <option value="">All NSE/BSE &amp; Macro</option>
           {symbol && !events.some((ev) => ev.symbol === symbol) && (
@@ -135,7 +135,7 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
             type="button"
             onClick={() => void sendQuestion(prompt)}
             disabled={loading}
-            className="text-left p-3 text-xs rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-slate-700 dark:text-slate-300 hover:border-[#3B82F6] transition-colors disabled:opacity-60 cursor-pointer"
+            className="text-left p-3 text-xs e6-card rounded-[12px] text-[var(--e6-ink-2)] hover:border-[var(--e6-inlay)] transition-colors disabled:opacity-60 cursor-pointer"
           >
             {prompt}
           </button>
@@ -143,7 +143,7 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
       </div>
 
       {/* Conversation Feed */}
-      <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] flex flex-col min-h-[380px] overflow-hidden">
+      <div className="e6-card flex flex-col min-h-[380px] overflow-hidden">
         <div className="flex-1 p-4 sm:p-5 space-y-5 overflow-y-auto max-h-[55vh] thin-scroll">
           {messages.map((msg) => (
             <div
@@ -153,10 +153,10 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
               <div
                 className={`max-w-[92%] sm:max-w-[85%] rounded-xl px-4 py-3 ${
                   msg.role === 'user'
-                    ? 'bg-[#3B82F6] text-white text-sm'
+                    ? 'e6-key text-sm'
                     : msg.role === 'error'
-                    ? 'border border-red-500/40 bg-red-50 dark:bg-[#EF4444]/10 text-red-700 dark:text-[#EF4444] text-sm'
-                    : 'bg-slate-50 dark:bg-[#111827] border border-slate-200 dark:border-[#253249]'
+                    ? 'border border-[color-mix(in_srgb,var(--si-neg)_34%,transparent)] bg-[var(--si-neg-soft)] text-[var(--si-neg)] text-sm'
+                    : 'bg-[var(--e6-pocket)] border border-[var(--e6-edge)]'
                 }`}
               >
                 {msg.role === 'assistant' ? (
@@ -166,8 +166,8 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
                 )}
 
                 {msg.sources && msg.sources.length > 0 && (
-                  <div className="mt-3 pt-2.5 border-t border-slate-200 dark:border-[#253249]">
-                    <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <div className="mt-3 pt-2.5 border-t border-[var(--e6-edge)]">
+                    <p className="text-[11px] font-semibold text-[var(--e6-ink-2)] mb-1.5">
                       Sources ({msg.sources.length})
                     </p>
                     <ul className="space-y-1">
@@ -177,7 +177,7 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
                             href={s.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-xs text-[#3B82F6] hover:underline break-all"
+                            className="inline-flex items-center gap-1 text-xs text-[var(--e6-accent)] hover:underline break-all"
                           >
                             <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
                             <span>{s.title || s.url}</span>
@@ -189,7 +189,7 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
                 )}
 
                 {msg.checkedAt && (
-                  <p className="mt-2 font-mono text-[10px] tabular-nums text-slate-500 dark:text-[#94A3B8]">
+                  <p className="mt-2 font-mono text-[10px] tabular-nums text-[var(--e6-muted)]">
                     {formatDateTime(msg.checkedAt, timeZone)}
                   </p>
                 )}
@@ -197,8 +197,8 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
             </div>
           ))}
           {loading && (
-            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-[#94A3B8] px-1">
-              <Loader2 className="w-4 h-4 animate-spin text-[#3B82F6]" aria-hidden="true" />
+            <div className="flex items-center gap-2 text-xs text-[var(--e6-muted)] px-1">
+              <Loader2 className="w-4 h-4 animate-spin text-[var(--e6-accent)]" aria-hidden="true" />
               <span>Searching official and financial news sources...</span>
             </div>
           )}
@@ -206,7 +206,7 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
 
         <form
           onSubmit={handleSubmit}
-          className="p-3 sm:p-4 border-t border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#111827] flex items-center gap-2"
+          className="p-3 sm:p-4 border-t border-[var(--e6-edge)] bg-[var(--e6-pocket)] flex items-center gap-2"
         >
           <label htmlFor="assistant-input" className="sr-only">
             Ask a financial research question
@@ -217,12 +217,12 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about a stock, policy, filing, or macro catalyst..."
-            className="flex-1 min-h-[44px] px-3.5 text-sm rounded-lg border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#0B1120] text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+            className="flex-1 min-h-[44px] px-3.5 text-sm e6-input placeholder:text-[var(--e6-faint)]"
           />
           <button
             type="submit"
             disabled={loading || input.trim().length < 3}
-            className="min-h-[44px] px-4 inline-flex items-center gap-1.5 text-sm font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 disabled:opacity-50 text-white shrink-0 cursor-pointer"
+            className="min-h-[44px] px-4 inline-flex items-center gap-1.5 text-sm e6-key disabled:opacity-50 shrink-0"
           >
             <Send className="w-4 h-4" aria-hidden="true" />
             <span className="hidden sm:inline">Ask</span>

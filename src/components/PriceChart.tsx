@@ -51,25 +51,26 @@ export function PriceChart({
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
             <defs>
-              <linearGradient id="priceFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#3B82F6" stopOpacity={0.28} />
-                <stop offset="95%" stopColor="#3B82F6" stopOpacity={0.01} />
+              <linearGradient id="priceFillE6" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="var(--e6-inlay)" stopOpacity={0.28} />
+                <stop offset="95%" stopColor="var(--e6-inlay)" stopOpacity={0.01} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
-            <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#94A3B8' }} minTickGap={26} />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--si-chart-grid)" />
+            <XAxis dataKey="date" tick={{ fontSize: 10, fill: 'var(--si-chart-axis)' }} minTickGap={26} />
             <YAxis
               domain={[Number((minVal - pad).toFixed(1)), Number((maxVal + pad).toFixed(1))]}
-              tick={{ fontSize: 11, fill: '#94A3B8' }}
-              width={62}
+              tick={{ fontSize: 10, fill: 'var(--si-chart-axis)' }}
+              width={64}
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: '#111827',
-                borderColor: '#253249',
-                borderRadius: '10px',
+                backgroundColor: 'var(--si-tooltip-bg)',
+                borderColor: 'var(--si-tooltip-border)',
+                borderRadius: '12px',
                 fontSize: '12px',
-                color: '#F8FAFC',
+                color: 'var(--si-tooltip-text)',
+                boxShadow: '0 8px 20px -6px rgba(var(--e6-shade), 0.25)',
               }}
               formatter={(value, name) => {
                 if (name === 'close') return [`₹${Number(value).toFixed(2)}`, 'Close'];
@@ -81,31 +82,31 @@ export function PriceChart({
             {supportLevel && (
               <ReferenceLine
                 y={supportLevel}
-                stroke="#22C55E"
+                stroke="var(--si-pos)"
                 strokeDasharray="4 4"
-                label={{ value: `Sup ₹${supportLevel}`, position: 'insideBottomLeft', fill: '#22C55E', fontSize: 10 }}
+                label={{ value: `Sup ₹${supportLevel}`, position: 'insideBottomLeft', fill: 'var(--si-pos)', fontSize: 10 }}
               />
             )}
             {resistanceLevel && (
               <ReferenceLine
                 y={resistanceLevel}
-                stroke="#EF4444"
+                stroke="var(--si-neg)"
                 strokeDasharray="4 4"
-                label={{ value: `Res ₹${resistanceLevel}`, position: 'insideTopLeft', fill: '#EF4444', fontSize: 10 }}
+                label={{ value: `Res ₹${resistanceLevel}`, position: 'insideTopLeft', fill: 'var(--si-neg)', fontSize: 10 }}
               />
             )}
-            <Area type="monotone" dataKey="close" stroke="#3B82F6" strokeWidth={2} fill="url(#priceFill)" />
-            {showEMA && <Line type="monotone" dataKey="ema9" stroke="#8B5CF6" strokeWidth={1.5} dot={false} />}
-            {showSMA && <Line type="monotone" dataKey="sma20" stroke="#F59E0B" strokeWidth={1.5} strokeDasharray="4 2" dot={false} />}
+            <Area type="monotone" dataKey="close" stroke="var(--e6-accent)" strokeWidth={2.2} fill="url(#priceFillE6)" />
+            {showEMA && <Line type="monotone" dataKey="ema9" stroke="var(--si-pos)" strokeWidth={1.6} dot={false} />}
+            {showSMA && <Line type="monotone" dataKey="sma20" stroke="var(--si-warn)" strokeWidth={1.5} strokeDasharray="4 2" dot={false} />}
             {eventCandle && (
               <ReferenceDot
                 x={eventCandle.date}
                 y={eventCandle.close}
                 r={5}
-                fill="#F59E0B"
-                stroke="#0B1120"
+                fill="var(--si-warn)"
+                stroke="var(--e6-tile-top)"
                 strokeWidth={2}
-                label={{ value: eventCandle.eventLabel, position: 'top', fill: '#F59E0B', fontSize: 10 }}
+                label={{ value: eventCandle.eventLabel, position: 'top', fill: 'var(--si-warn)', fontSize: 10 }}
               />
             )}
           </ComposedChart>
@@ -117,18 +118,18 @@ export function PriceChart({
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 0, right: 12, left: 0, bottom: 0 }}>
             <XAxis dataKey="date" hide />
-            <YAxis tick={{ fontSize: 10, fill: '#94A3B8' }} width={62} tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`} />
+            <YAxis tick={{ fontSize: 10, fill: 'var(--si-chart-axis)' }} width={64} tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`} />
             <Tooltip
               contentStyle={{
-                backgroundColor: '#111827',
-                borderColor: '#253249',
-                borderRadius: '8px',
+                backgroundColor: 'var(--si-tooltip-bg)',
+                borderColor: 'var(--si-tooltip-border)',
+                borderRadius: '10px',
                 fontSize: '12px',
-                color: '#F8FAFC',
+                color: 'var(--si-tooltip-text)',
               }}
               formatter={(v) => [`${(Number(v) / 1000000).toFixed(2)}M`, 'Volume']}
             />
-            <Bar dataKey="volume" fill="#3B82F6" opacity={0.45} radius={[2, 2, 0, 0]} />
+            <Bar dataKey="volume" fill="var(--e6-key)" opacity={0.55} radius={[3, 3, 0, 0]} />
           </ComposedChart>
         </ResponsiveContainer>
       </div>

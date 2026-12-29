@@ -16,13 +16,13 @@ export function MarketTicker({ indices, isLive = false, onConnectBroker }: Marke
   return (
     <section
       aria-label="Market indices strip"
-      className="border-b border-slate-200 dark:border-[#253249] bg-white dark:bg-[#111827]"
+      className="e6-pocket mx-3 lg:mx-0 overflow-hidden rounded-[14px]"
     >
-      <div className="flex items-center overflow-x-auto no-scrollbar divide-x divide-slate-200 dark:divide-[#253249]">
-        <div className="px-3 py-2.5 shrink-0 bg-slate-50 dark:bg-[#0B1120]/60">
+      <div className="flex items-center overflow-x-auto no-scrollbar divide-x divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]">
+        <div className="px-3.5 py-2.5 shrink-0">
           {isLive ? (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-[#22C55E] whitespace-nowrap">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+            <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-[var(--si-pos)] whitespace-nowrap">
+              <span className="e6-led-sage" aria-hidden="true" />
               Angel One Live
             </span>
           ) : hasRealNonLiveFeed ? (
@@ -30,20 +30,14 @@ export function MarketTicker({ indices, isLive = false, onConnectBroker }: Marke
               <button
                 type="button"
                 onClick={onConnectBroker}
-                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-sky-600 dark:text-[#38BDF8] hover:underline whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-2 text-[11px] font-semibold text-[var(--e6-accent)] hover:underline whitespace-nowrap cursor-pointer"
               >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${hasNseLive ? 'bg-emerald-500' : 'bg-sky-500'}`}
-                  aria-hidden="true"
-                />
+                <span className={hasNseLive ? 'e6-led-sage' : 'e6-led'} data-on="true" aria-hidden="true" />
                 {hasNseLive ? 'NSE Live · Connect Broker' : 'NSE/Global Market · Connect Live'}
               </button>
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-sky-600 dark:text-[#38BDF8] whitespace-nowrap">
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${hasNseLive ? 'bg-emerald-500' : 'bg-sky-500'}`}
-                  aria-hidden="true"
-                />
+              <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-[var(--e6-accent)] whitespace-nowrap">
+                <span className={hasNseLive ? 'e6-led-sage' : 'e6-led'} data-on="true" aria-hidden="true" />
                 {hasNseLive ? 'NSE Live' : 'NSE/Global Market'}
               </span>
             )
@@ -51,12 +45,12 @@ export function MarketTicker({ indices, isLive = false, onConnectBroker }: Marke
             <button
               type="button"
               onClick={onConnectBroker}
-              className="text-[11px] font-medium text-amber-700 dark:text-[#F59E0B] hover:underline whitespace-nowrap cursor-pointer"
+              className="text-[11px] font-semibold text-[var(--si-warn)] hover:underline whitespace-nowrap cursor-pointer"
             >
               Demo Data · Connect Live
             </button>
           ) : (
-            <span className="text-[11px] font-medium text-amber-700 dark:text-[#F59E0B] whitespace-nowrap">
+            <span className="text-[11px] font-semibold text-[var(--si-warn)] whitespace-nowrap">
               Demo Data
             </span>
           )}
@@ -66,20 +60,20 @@ export function MarketTicker({ indices, isLive = false, onConnectBroker }: Marke
           return (
             <div
               key={item.id}
-              className="flex items-center gap-2.5 px-3.5 py-2 shrink-0 whitespace-nowrap"
+              className="flex items-center gap-2 px-3.5 py-2 shrink-0 whitespace-nowrap"
             >
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-[11px] font-medium text-[var(--e6-ink-2)]">
                 {item.symbol}
               </span>
-              <span className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-[var(--e6-ink)]">
                 {item.value.toLocaleString('en-IN', {
                   minimumFractionDigits: item.value < 100 ? 2 : 1,
                   maximumFractionDigits: item.value < 100 ? 2 : 1,
                 })}
               </span>
               <span
-                className={`inline-flex items-center gap-0.5 font-mono text-[11px] font-medium tabular-nums ${
-                  isUp ? 'text-emerald-600 dark:text-[#22C55E]' : 'text-red-600 dark:text-[#EF4444]'
+                className={`inline-flex items-center gap-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                  isUp ? 'text-[var(--si-pos)]' : 'text-[var(--si-neg)]'
                 }`}
               >
                 {isUp ? (

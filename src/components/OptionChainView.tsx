@@ -70,17 +70,17 @@ function fmtCompact(val: number): string {
 }
 
 function buildupClass(b: OiBuildup): string {
-  if (b === 'Long buildup') return 'text-emerald-700 dark:text-[#22C55E]';
-  if (b === 'Short covering') return 'text-sky-700 dark:text-[#38BDF8]';
-  if (b === 'Short buildup') return 'text-red-700 dark:text-[#EF4444]';
-  if (b === 'Long unwinding') return 'text-amber-700 dark:text-[#F59E0B]';
-  return 'text-slate-500 dark:text-[#94A3B8]';
+  if (b === 'Long buildup') return 'text-[var(--si-pos)]';
+  if (b === 'Short covering') return 'text-[var(--e6-accent)]';
+  if (b === 'Short buildup') return 'text-[var(--si-neg)]';
+  if (b === 'Long unwinding') return 'text-[var(--si-warn)]';
+  return 'text-[var(--e6-muted)]';
 }
 
 function scoreColorClass(score: number): string {
-  if (score >= 70) return 'text-emerald-600 dark:text-[#22C55E]';
-  if (score >= 50) return 'text-amber-600 dark:text-[#F59E0B]';
-  return 'text-red-600 dark:text-[#EF4444]';
+  if (score >= 70) return 'text-[var(--si-pos)]';
+  if (score >= 50) return 'text-[var(--si-warn)]';
+  return 'text-[var(--si-neg)]';
 }
 
 function barFillClass(tone: 'positive' | 'neutral' | 'warning'): string {
@@ -355,19 +355,19 @@ export function OptionChainView({
   return (
     <div className="space-y-5">
       {/* Header & Contract Controls */}
-      <section className="p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] space-y-4">
+      <section className="p-4 sm:p-5 e6-card space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="space-y-1 min-w-0">
-            <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-[#F8FAFC]">
+            <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[var(--e6-ink)]">
               Option Chain Analyzer
             </h1>
             {snapshot ? (
-              <p className="text-xs text-slate-500 dark:text-[#94A3B8] font-mono tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <p className="text-xs text-[var(--e6-muted)] font-mono tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span
                   className={
                     snapshot.source === 'live'
-                      ? 'text-emerald-600 dark:text-[#22C55E] font-semibold'
-                      : 'text-slate-600 dark:text-slate-300 font-semibold'
+                      ? 'text-[var(--si-pos)] font-semibold'
+                      : 'text-[var(--e6-ink-2)] font-semibold'
                   }
                 >
                   {snapshot.sourceLabel}
@@ -390,7 +390,7 @@ export function OptionChainView({
                 )}
               </p>
             ) : (
-              <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+              <p className="text-xs text-[var(--e6-muted)]">
                 Live Angel One SmartAPI when connected · Official NSE F&amp;O EOD baseline
               </p>
             )}
@@ -401,7 +401,7 @@ export function OptionChainView({
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="min-h-[40px] px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#253249] text-slate-700 dark:text-slate-300 hover:border-[#3B82F6] whitespace-nowrap cursor-pointer"
+                className="min-h-[40px] px-3 text-xs font-medium rounded-lg border border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:border-[var(--e6-inlay)] whitespace-nowrap cursor-pointer"
               >
                 Connect Live
               </button>
@@ -412,8 +412,8 @@ export function OptionChainView({
               aria-pressed={autoRefresh}
               className={`min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border whitespace-nowrap cursor-pointer ${
                 autoRefresh
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-[#22C55E]'
-                  : 'border-slate-200 dark:border-[#253249] text-slate-500 dark:text-[#94A3B8]'
+                  ? 'border-emerald-500/40 bg-[var(--si-pos-soft)] text-[var(--si-pos)]'
+                  : 'border-[var(--e6-edge)] text-[var(--e6-muted)]'
               }`}
             >
               <span
@@ -426,7 +426,7 @@ export function OptionChainView({
               type="button"
               disabled={refreshing || loading}
               onClick={() => void loadChain(symbol, expiry, true, false)}
-              className="min-h-[40px] px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#253249] text-slate-800 dark:text-[#F8FAFC] hover:border-[#3B82F6] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              className="min-h-[40px] px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-[var(--e6-edge)] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] disabled:opacity-50 whitespace-nowrap cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
               <span>{refreshing ? 'Refreshing' : 'Refresh'}</span>
@@ -435,7 +435,7 @@ export function OptionChainView({
         </div>
 
         {/* Symbol Picker + Expiry + Quick Picks */}
-        <div className="flex flex-col lg:flex-row lg:items-center gap-3 pt-1 border-t border-slate-100 dark:border-[#253249]/80">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3 pt-1 border-t border-[color-mix(in_srgb,var(--e6-ink)_8%,transparent)]">
           <div className="flex flex-col sm:flex-row gap-2.5 lg:shrink-0">
             {/* Searchable F&O Symbol Picker */}
             <div ref={searchBoxRef} className="relative w-full sm:w-56">
@@ -444,15 +444,15 @@ export function OptionChainView({
                 onClick={() => setSearchOpen((v) => !v)}
                 aria-expanded={searchOpen}
                 aria-label="Select F&O stock or index"
-                className="w-full min-h-[42px] px-3 flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-sm font-mono font-bold text-slate-900 dark:text-[#F8FAFC] cursor-pointer"
+                className="w-full min-h-[42px] px-3 flex items-center justify-between gap-2 e6-pocket rounded-[12px] text-sm font-mono font-bold text-[var(--e6-ink)] cursor-pointer"
               >
                 <span className="truncate">{symbol}</span>
                 <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
               </button>
 
               {searchOpen && (
-                <div className="absolute left-0 right-0 mt-1.5 z-40 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#111827] shadow-lg overflow-hidden">
-                  <div className="p-2 border-b border-slate-200 dark:border-[#253249] flex items-center gap-2">
+                <div className="absolute left-0 right-0 mt-1.5 z-40 e6-card shadow-lg overflow-hidden">
+                  <div className="p-2 border-b border-[var(--e6-edge)] flex items-center gap-2">
                     <Search className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
                     <input
                       type="text"
@@ -460,28 +460,28 @@ export function OptionChainView({
                       value={searchText}
                       onChange={(e) => setSearchText(e.target.value)}
                       placeholder="Search F&O symbol..."
-                      className="w-full bg-transparent text-xs font-mono text-slate-900 dark:text-[#F8FAFC] outline-none placeholder:text-slate-400"
+                      className="w-full bg-transparent text-xs font-mono text-[var(--e6-ink)] outline-none placeholder:text-slate-400"
                     />
                   </div>
-                  <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 dark:divide-[#253249]/60 thin-scroll">
+                  <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 dark:divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]/60 thin-scroll">
                     {filteredCatalog.map((item) => (
                       <button
                         key={item.symbol}
                         type="button"
                         onClick={() => handleSelectSymbol(item.symbol)}
-                        className={`w-full min-h-[40px] px-3 py-1.5 flex items-center justify-between text-left text-xs hover:bg-slate-50 dark:hover:bg-[#172033] cursor-pointer ${
-                          item.symbol === symbol ? 'bg-[#3B82F6]/10 text-[#3B82F6]' : ''
+                        className={`w-full min-h-[40px] px-3 py-1.5 flex items-center justify-between text-left text-xs hover:bg-[color-mix(in_srgb,var(--e6-ink)_3.5%,transparent)] cursor-pointer ${
+                          item.symbol === symbol ? 'bg-[var(--si-violet-soft)] text-[var(--e6-accent)]' : ''
                         }`}
                       >
                         <div className="min-w-0">
-                          <span className="font-mono font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                          <span className="font-mono font-semibold text-[var(--e6-ink)]">
                             {item.symbol}
                           </span>
-                          <span className="ml-2 text-[10px] text-slate-500 dark:text-[#94A3B8]">
+                          <span className="ml-2 text-[10px] text-[var(--e6-muted)]">
                             {item.instrumentType === 'INDEX' ? 'Index' : 'Stock'}
                           </span>
                         </div>
-                        <span className="font-mono tabular-nums text-slate-500 dark:text-[#94A3B8]">
+                        <span className="font-mono tabular-nums text-[var(--e6-muted)]">
                           ₹{fmtInr(item.spotPrice, 1)}
                         </span>
                       </button>
@@ -505,7 +505,7 @@ export function OptionChainView({
                 setSelectedStrike(null);
               }}
               disabled={!snapshot || snapshot.availableExpiries.length === 0}
-              className="w-full sm:w-48 min-h-[42px] px-3 rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] text-xs font-mono font-semibold text-slate-900 dark:text-[#F8FAFC] disabled:opacity-50"
+              className="w-full sm:w-48 min-h-[42px] px-3 e6-pocket rounded-[12px] text-xs font-mono font-semibold text-[var(--e6-ink)] disabled:opacity-50"
             >
               {(snapshot?.availableExpiries ?? []).map((exp) => (
                 <option key={exp} value={exp}>
@@ -526,8 +526,8 @@ export function OptionChainView({
                   onClick={() => handleSelectSymbol(sym)}
                   className={`min-h-[34px] px-2.5 text-xs font-mono font-semibold rounded-lg border whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-[#3B82F6] border-[#3B82F6] text-white'
-                      : 'border-slate-200 dark:border-[#253249] text-slate-600 dark:text-[#94A3B8] hover:border-[#3B82F6]'
+                      ? 'e6-key border-0'
+                      : 'border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:border-[var(--e6-inlay)]'
                   }`}
                 >
                   {sym}
@@ -538,7 +538,7 @@ export function OptionChainView({
         </div>
 
         {liveStatusNote && (
-          <p className="text-[11px] text-slate-500 dark:text-[#94A3B8]">{liveStatusNote}</p>
+          <p className="text-[11px] text-[var(--e6-muted)]">{liveStatusNote}</p>
         )}
       </section>
 
@@ -546,7 +546,7 @@ export function OptionChainView({
       {error && (
         <div
           role="alert"
-          className="p-4 rounded-xl border border-red-500/40 bg-red-50 dark:bg-[#EF4444]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-red-700 dark:text-[#EF4444]"
+          className="p-4 rounded-xl border border-[color-mix(in_srgb,var(--si-neg)_34%,transparent)] bg-[var(--si-neg-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[var(--si-neg)]"
         >
           <span>{error}</span>
           <button
@@ -561,12 +561,12 @@ export function OptionChainView({
 
       {/* Non-F&O Empty State */}
       {nonFoInfo && !loading && (
-        <section className="p-8 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] text-center space-y-4">
+        <section className="p-8 e6-card text-center space-y-4">
           <div className="space-y-1">
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-[#F8FAFC]">
+            <h2 className="font-display text-lg font-bold text-[var(--e6-ink)]">
               No NSE F&amp;O Contracts for {nonFoInfo.symbol}
             </h2>
-            <p className="text-sm text-slate-500 dark:text-[#94A3B8] max-w-md mx-auto">
+            <p className="text-sm text-[var(--e6-muted)] max-w-md mx-auto">
               NSE does not currently list equity options for {nonFoInfo.symbol}. Switch to an active
               F&amp;O index or stock below to inspect its option chain.
             </p>
@@ -577,7 +577,7 @@ export function OptionChainView({
                 key={s}
                 type="button"
                 onClick={() => handleSelectSymbol(s)}
-                className="min-h-[40px] px-4 rounded-lg border border-slate-200 dark:border-[#253249] hover:border-[#3B82F6] text-xs font-mono font-semibold text-slate-800 dark:text-[#F8FAFC] cursor-pointer"
+                className="min-h-[40px] px-4 rounded-lg border border-[var(--e6-edge)] hover:border-[var(--e6-inlay)] text-xs font-mono font-semibold text-[var(--e6-ink)] cursor-pointer"
               >
                 {s}
               </button>
@@ -593,12 +593,12 @@ export function OptionChainView({
             {Array.from({ length: 6 }).map((_, i) => (
               <div
                 key={i}
-                className="h-[74px] rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] animate-pulse"
+                className="h-[74px] e6-card animate-pulse"
               />
             ))}
           </div>
-          <div className="h-[220px] rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] animate-pulse" />
-          <div className="h-[360px] rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] animate-pulse" />
+          <div className="h-[220px] e6-card animate-pulse" />
+          <div className="h-[360px] e6-card animate-pulse" />
         </div>
       )}
 
@@ -687,13 +687,13 @@ export function OptionChainView({
           </section>
 
           {/* Top Ranked Call Setups */}
-          <section className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-[#253249] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <section className="e6-card overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-[var(--e6-edge)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-[#F8FAFC]">
+                <h2 className="font-display text-base sm:text-lg font-bold text-[var(--e6-ink)]">
                   Top Call Upside Candidates
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                <p className="text-xs text-[var(--e6-muted)]">
                   Ranked by OI buildup, wall headroom, Greeks efficiency, IV skew, theta drag &amp; liquidity
                 </p>
               </div>
@@ -701,7 +701,7 @@ export function OptionChainView({
               <div
                 role="tablist"
                 aria-label="Call risk profile"
-                className="inline-flex rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] p-0.5 self-start sm:self-auto"
+                className="inline-flex e6-pocket rounded-[12px] p-0.5 self-start sm:self-auto"
               >
                 {PROFILE_OPTIONS.map((opt) => {
                   const active = profile === opt.id;
@@ -714,8 +714,8 @@ export function OptionChainView({
                       onClick={() => setProfile(opt.id)}
                       className={`min-h-[36px] px-2.5 sm:px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                         active
-                          ? 'bg-[#3B82F6] text-white'
-                          : 'text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC]'
+                          ? 'e6-key'
+                          : 'text-[var(--e6-ink-2)] hover:text-[var(--e6-ink)]'
                       }`}
                     >
                       <span className="sm:hidden">{opt.shortLabel}</span>
@@ -727,27 +727,27 @@ export function OptionChainView({
             </div>
 
             {topPick ? (
-              <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-[#253249]">
+              <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]">
                 {/* #1 Highlighted Setup Breakdown */}
                 <div className="lg:col-span-7 p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
-                      <p className="text-[11px] font-mono font-semibold text-slate-500 dark:text-[#94A3B8]">
+                      <p className="text-[11px] font-mono font-semibold text-[var(--e6-muted)]">
                         Rank #1 · {PROFILE_OPTIONS.find((p) => p.id === profile)?.label} · {topPick.moneyness}
                       </p>
                       <div className="flex items-baseline gap-2.5 flex-wrap">
-                        <span className="font-display text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+                        <span className="font-display text-2xl font-bold font-mono tabular-nums text-[var(--e6-ink)]">
                           ₹{fmtStrike(topPick.strike)} CE
                         </span>
-                        <span className="font-mono text-base font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                        <span className="font-mono text-base font-semibold tabular-nums text-[var(--e6-ink-2)]">
                           ₹{fmtInr(topPick.ltp)}
                         </span>
                         <span
                           className={`font-mono text-xs font-semibold tabular-nums ${
                             topPick.changePct > 0
-                              ? 'text-emerald-600 dark:text-[#22C55E]'
+                              ? 'text-[var(--si-pos)]'
                               : topPick.changePct < 0
-                              ? 'text-red-600 dark:text-[#EF4444]'
+                              ? 'text-[var(--si-neg)]'
                               : 'text-slate-500'
                           }`}
                         >
@@ -761,7 +761,7 @@ export function OptionChainView({
                     </div>
 
                     <div className="text-left sm:text-right">
-                      <span className="block text-[10px] uppercase tracking-wider font-semibold text-slate-500 dark:text-[#94A3B8]">
+                      <span className="block text-[10px] uppercase tracking-wider font-semibold text-[var(--e6-muted)]">
                         Upside Score
                       </span>
                       <span className={`font-display text-3xl font-bold font-mono tabular-nums ${scoreColorClass(topPick.score)}`}>
@@ -772,31 +772,31 @@ export function OptionChainView({
                   </div>
 
                   {/* Key levels inline strip */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 py-3 border-y border-slate-100 dark:border-[#253249]/80 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 py-3 border-y border-[color-mix(in_srgb,var(--e6-ink)_8%,transparent)] text-xs">
                     <div>
-                      <span className="block text-[10px] text-slate-500 dark:text-[#94A3B8]">Breakeven</span>
-                      <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                      <span className="block text-[10px] text-[var(--e6-muted)]">Breakeven</span>
+                      <span className="font-mono tabular-nums font-semibold text-[var(--e6-ink)]">
                         ₹{fmtInr(topPick.breakeven, 1)}
                       </span>
                     </div>
                     <div>
-                      <span className="block text-[10px] text-slate-500 dark:text-[#94A3B8]">Move Needed</span>
-                      <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                      <span className="block text-[10px] text-[var(--e6-muted)]">Move Needed</span>
+                      <span className="font-mono tabular-nums font-semibold text-[var(--e6-ink)]">
                         {topPick.requiredMovePct >= 0 ? '+' : ''}
                         {topPick.requiredMovePct.toFixed(2)}%
                       </span>
                     </div>
                     <div>
-                      <span className="block text-[10px] text-slate-500 dark:text-[#94A3B8]">Wall Headroom</span>
-                      <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                      <span className="block text-[10px] text-[var(--e6-muted)]">Wall Headroom</span>
+                      <span className="font-mono tabular-nums font-semibold text-[var(--e6-ink)]">
                         {topPick.headroomToWallPct !== null
                           ? `${topPick.headroomToWallPct >= 0 ? '+' : ''}${topPick.headroomToWallPct.toFixed(2)}%`
                           : '—'}
                       </span>
                     </div>
                     <div>
-                      <span className="block text-[10px] text-slate-500 dark:text-[#94A3B8]">Delta / Theta</span>
-                      <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                      <span className="block text-[10px] text-[var(--e6-muted)]">Delta / Theta</span>
+                      <span className="font-mono tabular-nums font-semibold text-[var(--e6-ink)]">
                         {topPick.delta !== null ? topPick.delta.toFixed(2) : '—'} /{' '}
                         {topPick.theta !== null ? topPick.theta.toFixed(1) : '—'}
                       </span>
@@ -808,20 +808,20 @@ export function OptionChainView({
                     {topPick.factors.map((f) => (
                       <div key={f.key} className="space-y-1">
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-medium text-slate-700 dark:text-slate-200">
+                          <span className="font-medium text-[var(--e6-ink-2)]">
                             {f.label}{' '}
                             <span className="text-[11px] font-mono text-slate-400">
                               ({Math.round(f.weight * 100)}%)
                             </span>
                           </span>
-                          <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-[#94A3B8] truncate">
+                          <span className="font-mono tabular-nums text-[11px] text-[var(--e6-muted)] truncate">
                             {f.detail} ·{' '}
-                            <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            <span className="font-semibold text-[var(--e6-ink)]">
                               {Math.round(f.score)}
                             </span>
                           </span>
                         </div>
-                        <div className="h-1.5 rounded-full bg-slate-100 dark:bg-[#0B1120] overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-[var(--e6-well)] overflow-hidden">
                           <div
                             className={`h-full rounded-full ${barFillClass(f.tone)}`}
                             style={{ width: `${Math.max(4, Math.min(100, f.score))}%` }}
@@ -834,8 +834,8 @@ export function OptionChainView({
                   {/* Plain-English Rationale & Risks */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
                     <div className="space-y-1">
-                      <p className="font-semibold text-emerald-700 dark:text-[#22C55E]">Strengths</p>
-                      <ul className="space-y-1 text-slate-600 dark:text-slate-300">
+                      <p className="font-semibold text-[var(--si-pos)]">Strengths</p>
+                      <ul className="space-y-1 text-[var(--e6-ink-2)]">
                         {topPick.reasons.map((r, i) => (
                           <li key={i} className="leading-snug">
                             · {r}
@@ -844,8 +844,8 @@ export function OptionChainView({
                       </ul>
                     </div>
                     <div className="space-y-1">
-                      <p className="font-semibold text-amber-700 dark:text-[#F59E0B]">Key Risks</p>
-                      <ul className="space-y-1 text-slate-600 dark:text-slate-300">
+                      <p className="font-semibold text-[var(--si-warn)]">Key Risks</p>
+                      <ul className="space-y-1 text-[var(--e6-ink-2)]">
                         {topPick.risks.map((r, i) => (
                           <li key={i} className="leading-snug">
                             · {r}
@@ -857,13 +857,13 @@ export function OptionChainView({
                 </div>
 
                 {/* Ranked Shortlist (#1–#5) */}
-                <div className="lg:col-span-5 divide-y divide-slate-100 dark:divide-[#253249]/80">
-                  <div className="px-4 py-2.5 flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-[#94A3B8]">
+                <div className="lg:col-span-5 divide-y divide-slate-100 dark:divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]/80">
+                  <div className="px-4 py-2.5 flex items-center justify-between text-[11px] font-semibold text-[var(--e6-muted)]">
                     <span>Ranked Shortlist</span>
                     <button
                       type="button"
                       onClick={() => onAskAboutStock(`${snapshot.symbol} ${topPick.strike} CE`)}
-                      className="inline-flex items-center gap-1 text-[#3B82F6] hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[var(--e6-accent)] hover:underline cursor-pointer"
                     >
                       <Sparkles className="w-3 h-3" aria-hidden="true" />
                       <span>Research {snapshot.symbol}</span>
@@ -874,21 +874,21 @@ export function OptionChainView({
                       key={`${item.profile}-${item.strike}`}
                       type="button"
                       onClick={() => setSelectedStrike(item.strike)}
-                      className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-[#1E293B]/60 transition-colors cursor-pointer"
+                      className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[color-mix(in_srgb,var(--e6-ink)_3.5%,transparent)] transition-colors cursor-pointer"
                     >
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex items-center gap-2">
                           <span className="font-mono text-xs font-semibold text-slate-400 tabular-nums">
                             #{item.rank}
                           </span>
-                          <span className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+                          <span className="font-mono text-sm font-bold tabular-nums text-[var(--e6-ink)]">
                             ₹{fmtStrike(item.strike)} CE
                           </span>
-                          <span className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                          <span className="text-[11px] text-[var(--e6-muted)]">
                             {item.moneyness}
                           </span>
                         </div>
-                        <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-[#94A3B8] truncate">
+                        <p className="text-[11px] font-mono tabular-nums text-[var(--e6-muted)] truncate">
                           ₹{fmtInr(item.ltp)} · BE {item.requiredMovePct >= 0 ? '+' : ''}
                           {item.requiredMovePct.toFixed(1)}% · Δ{' '}
                           {item.delta !== null ? item.delta.toFixed(2) : '—'} ·{' '}
@@ -907,7 +907,7 @@ export function OptionChainView({
                 </div>
               </div>
             ) : (
-              <div className="p-6 text-center text-xs text-slate-500 dark:text-[#94A3B8]">
+              <div className="p-6 text-center text-xs text-[var(--e6-muted)]">
                 Not enough liquid Call option contracts for this expiry to generate a reliable ranking.
               </div>
             )}
@@ -915,18 +915,18 @@ export function OptionChainView({
 
           {/* Visual Structure Charts: OI Profile & IV Skew */}
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] space-y-3">
+            <div className="p-4 sm:p-5 e6-card space-y-3">
               <div className="flex items-baseline justify-between gap-2">
                 <div>
-                  <h3 className="font-display text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">
+                  <h3 className="font-display text-sm font-bold text-[var(--e6-ink)]">
                     Open Interest by Strike (Lakhs)
                   </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                  <p className="text-[11px] text-[var(--e6-muted)]">
                     Call OI (red) vs Put OI (green) around ATM spot
                   </p>
                 </div>
                 {snapshot.summary.atmStrike !== null && (
-                  <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#94A3B8]">
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--e6-muted)]">
                     ATM {fmtStrike(snapshot.summary.atmStrike)}
                   </span>
                 )}
@@ -934,48 +934,48 @@ export function OptionChainView({
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={oiChartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--si-chart-grid)" />
                     <XAxis
                       dataKey="label"
-                      tick={{ fontSize: 10, fill: '#94A3B8' }}
+                      tick={{ fontSize: 10, fill: 'var(--si-chart-axis)' }}
                       interval="preserveStartEnd"
                     />
-                    <YAxis tick={{ fontSize: 10, fill: '#94A3B8' }} />
+                    <YAxis tick={{ fontSize: 10, fill: 'var(--si-chart-axis)' }} />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: '#0F172A',
-                        border: '1px solid #253249',
+                        backgroundColor: 'var(--si-tooltip-bg)',
+                        border: '1px solid var(--si-tooltip-border)',
+                        color: 'var(--si-tooltip-text)',
                         borderRadius: '8px',
                         fontSize: '12px',
-                        color: '#F8FAFC',
                       }}
                     />
                     {snapshot.summary.atmStrike !== null && (
                       <ReferenceLine
                         x={fmtStrike(snapshot.summary.atmStrike)}
-                        stroke="#3B82F6"
+                        stroke="var(--e6-accent)"
                         strokeDasharray="4 4"
                       />
                     )}
-                    <Bar dataKey="callOiLakhs" name="Call OI (L)" fill="#EF4444" radius={[2, 2, 0, 0]} />
-                    <Bar dataKey="putOiLakhs" name="Put OI (L)" fill="#22C55E" radius={[2, 2, 0, 0]} />
+                    <Bar dataKey="callOiLakhs" name="Call OI (L)" fill="var(--si-neg)" radius={[2, 2, 0, 0]} />
+                    <Bar dataKey="putOiLakhs" name="Put OI (L)" fill="var(--si-pos)" radius={[2, 2, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
-            <div className="p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] space-y-3">
+            <div className="p-4 sm:p-5 e6-card space-y-3">
               <div className="flex items-baseline justify-between gap-2">
                 <div>
-                  <h3 className="font-display text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">
+                  <h3 className="font-display text-sm font-bold text-[var(--e6-ink)]">
                     Implied Volatility Skew (%)
                   </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
-                    Call IV (blue) vs Put IV (amber) across nearby strikes
+                  <p className="text-[11px] text-[var(--e6-muted)]">
+                    Call IV (violet) vs Put IV (amber) across nearby strikes
                   </p>
                 </div>
                 {snapshot.summary.ivSkewPct !== null && (
-                  <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#94A3B8]">
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--e6-muted)]">
                     Skew {snapshot.summary.ivSkewPct >= 0 ? '+' : ''}
                     {snapshot.summary.ivSkewPct.toFixed(1)}%
                   </span>
@@ -984,27 +984,27 @@ export function OptionChainView({
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={ivChartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--si-chart-grid)" />
                     <XAxis
                       dataKey="label"
-                      tick={{ fontSize: 10, fill: '#94A3B8' }}
+                      tick={{ fontSize: 10, fill: 'var(--si-chart-axis)' }}
                       interval="preserveStartEnd"
                     />
-                    <YAxis tick={{ fontSize: 10, fill: '#94A3B8' }} domain={['auto', 'auto']} />
+                    <YAxis tick={{ fontSize: 10, fill: 'var(--si-chart-axis)' }} domain={['auto', 'auto']} />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: '#0F172A',
-                        border: '1px solid #253249',
+                        backgroundColor: 'var(--si-tooltip-bg)',
+                        border: '1px solid var(--si-tooltip-border)',
+                        color: 'var(--si-tooltip-text)',
                         borderRadius: '8px',
                         fontSize: '12px',
-                        color: '#F8FAFC',
                       }}
                     />
                     <Line
                       type="monotone"
                       dataKey="callIv"
                       name="Call IV %"
-                      stroke="#3B82F6"
+                      stroke="var(--e6-accent)"
                       strokeWidth={2}
                       dot={{ r: 2 }}
                       connectNulls
@@ -1013,7 +1013,7 @@ export function OptionChainView({
                       type="monotone"
                       dataKey="putIv"
                       name="Put IV %"
-                      stroke="#F59E0B"
+                      stroke="var(--si-warn)"
                       strokeWidth={2}
                       dot={{ r: 2 }}
                       connectNulls
@@ -1025,20 +1025,20 @@ export function OptionChainView({
           </section>
 
           {/* Full Option Chain Ladder */}
-          <section className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] overflow-hidden">
-            <div className="p-4 border-b border-slate-200 dark:border-[#253249] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <section className="e6-card overflow-hidden">
+            <div className="p-4 border-b border-[var(--e6-edge)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+                <h2 className="font-display text-base font-bold text-[var(--e6-ink)]">
                   Full Option Chain
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                <p className="text-[11px] text-[var(--e6-muted)]">
                   Tap any strike row to inspect Greeks, Intrinsic vs Time value &amp; payoff levels
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 {/* Strike Range */}
-                <div className="inline-flex rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] p-0.5 text-xs">
+                <div className="inline-flex e6-pocket rounded-[12px] p-0.5 text-xs">
                   {(
                     [
                       { id: '10', label: '±10' },
@@ -1052,8 +1052,8 @@ export function OptionChainView({
                       onClick={() => setStrikeRange(r.id)}
                       className={`min-h-[32px] px-2.5 rounded-md font-mono font-semibold cursor-pointer ${
                         strikeRange === r.id
-                          ? 'bg-white dark:bg-[#172033] text-slate-900 dark:text-[#F8FAFC] border border-slate-200 dark:border-[#253249]'
-                          : 'text-slate-500 dark:text-[#94A3B8]'
+                          ? 'bg-[var(--e6-tile-top)] text-[var(--e6-ink)] border border-[var(--e6-edge)]'
+                          : 'text-[var(--e6-muted)]'
                       }`}
                     >
                       {r.label}
@@ -1062,14 +1062,14 @@ export function OptionChainView({
                 </div>
 
                 {/* Desktop Column Density */}
-                <div className="hidden md:inline-flex rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] p-0.5 text-xs">
+                <div className="hidden md:inline-flex e6-pocket rounded-[12px] p-0.5 text-xs">
                   <button
                     type="button"
                     onClick={() => setDensity('compact')}
                     className={`min-h-[32px] px-2.5 rounded-md font-semibold cursor-pointer ${
                       density === 'compact'
-                        ? 'bg-white dark:bg-[#172033] text-slate-900 dark:text-[#F8FAFC] border border-slate-200 dark:border-[#253249]'
-                        : 'text-slate-500 dark:text-[#94A3B8]'
+                        ? 'bg-[var(--e6-tile-top)] text-[var(--e6-ink)] border border-[var(--e6-edge)]'
+                        : 'text-[var(--e6-muted)]'
                     }`}
                   >
                     Compact
@@ -1079,8 +1079,8 @@ export function OptionChainView({
                     onClick={() => setDensity('greeks')}
                     className={`min-h-[32px] px-2.5 rounded-md font-semibold cursor-pointer ${
                       density === 'greeks'
-                        ? 'bg-white dark:bg-[#172033] text-slate-900 dark:text-[#F8FAFC] border border-slate-200 dark:border-[#253249]'
-                        : 'text-slate-500 dark:text-[#94A3B8]'
+                        ? 'bg-[var(--e6-tile-top)] text-[var(--e6-ink)] border border-[var(--e6-edge)]'
+                        : 'text-[var(--e6-muted)]'
                     }`}
                   >
                     Greeks
@@ -1088,7 +1088,7 @@ export function OptionChainView({
                 </div>
 
                 {/* Mobile Side Toggle */}
-                <div className="inline-flex md:hidden rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#0B1120] p-0.5 text-xs">
+                <div className="inline-flex md:hidden e6-pocket rounded-[12px] p-0.5 text-xs">
                   {(
                     [
                       { id: 'both', label: 'Both' },
@@ -1102,8 +1102,8 @@ export function OptionChainView({
                       onClick={() => setMobileSide(m.id)}
                       className={`min-h-[32px] px-2.5 rounded-md font-semibold cursor-pointer ${
                         mobileSide === m.id
-                          ? 'bg-[#3B82F6] text-white'
-                          : 'text-slate-500 dark:text-[#94A3B8]'
+                          ? 'e6-key'
+                          : 'text-[var(--e6-muted)]'
                       }`}
                     >
                       {m.label}
@@ -1116,7 +1116,7 @@ export function OptionChainView({
             {/* Desktop Table */}
             <div className="hidden md:block overflow-x-auto max-h-[560px] overflow-y-auto thin-scroll">
               <table className="w-full text-xs border-collapse">
-                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#0F172A] border-b border-slate-200 dark:border-[#253249] text-[11px] font-semibold text-slate-500 dark:text-[#94A3B8]">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[var(--e6-pocket)] border-b border-[var(--e6-edge)] text-[11px] font-semibold text-[var(--e6-muted)]">
                   <tr>
                     <th className="py-2.5 px-2 text-right">OI</th>
                     <th className="py-2.5 px-2 text-right">Chg OI</th>
@@ -1129,7 +1129,7 @@ export function OptionChainView({
                     )}
                     <th className="py-2.5 px-2 text-right">IV%</th>
                     <th className="py-2.5 px-2 text-right">CE LTP</th>
-                    <th className="py-2.5 px-3 text-center bg-slate-100/80 dark:bg-[#1E293B]/80 text-slate-900 dark:text-[#F8FAFC]">
+                    <th className="py-2.5 px-3 text-center bg-slate-100/80 dark:bg-[var(--e6-well)] text-[var(--e6-ink)]">
                       Strike
                     </th>
                     <th className="py-2.5 px-2 text-left">PE LTP</th>
@@ -1145,7 +1145,7 @@ export function OptionChainView({
                     <th className="py-2.5 px-2 text-left">OI</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-[#253249]/60 font-mono tabular-nums">
+                <tbody className="divide-y divide-slate-100 dark:divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]/60 font-mono tabular-nums">
                   {visibleRows.map((row) => {
                     const ce = row.call;
                     const pe = row.put;
@@ -1155,14 +1155,14 @@ export function OptionChainView({
                       <tr
                         key={row.strike}
                         onClick={() => setSelectedStrike(row.strike)}
-                        className={`h-[40px] cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-[#1E293B]/60 ${
-                          row.isAtm ? 'bg-[#3B82F6]/8 dark:bg-[#3B82F6]/12' : ''
+                        className={`h-[40px] cursor-pointer transition-colors hover:bg-[color-mix(in_srgb,var(--e6-ink)_3.5%,transparent)] ${
+                          row.isAtm ? 'bg-[var(--e6-key)]/8 dark:bg-[var(--si-violet-soft)]' : ''
                         }`}
                       >
-                        <td className={`px-2 text-right ${callItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} ${row.isCallWall ? 'font-bold text-red-600 dark:text-[#EF4444]' : 'text-slate-700 dark:text-slate-300'}`}>
+                        <td className={`px-2 text-right ${callItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} ${row.isCallWall ? 'font-bold text-[var(--si-neg)]' : 'text-[var(--e6-ink-2)]'}`}>
                           {ce ? fmtCompact(ce.oi) : '—'}
                         </td>
-                        <td className={`px-2 text-right ${callItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} ${ce && ce.oiChange > 0 ? 'text-emerald-600 dark:text-[#22C55E]' : ce && ce.oiChange < 0 ? 'text-red-600 dark:text-[#EF4444]' : 'text-slate-500'}`}>
+                        <td className={`px-2 text-right ${callItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} ${ce && ce.oiChange > 0 ? 'text-[var(--si-pos)]' : ce && ce.oiChange < 0 ? 'text-[var(--si-neg)]' : 'text-slate-500'}`}>
                           {ce ? `${ce.oiChange > 0 ? '+' : ''}${fmtCompact(ce.oiChange)}` : '—'}
                         </td>
                         <td className={`px-2 text-right ${callItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-slate-600 dark:text-slate-400`}>
@@ -1170,7 +1170,7 @@ export function OptionChainView({
                         </td>
                         {density === 'greeks' && (
                           <>
-                            <td className={`px-2 text-right ${callItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-slate-600 dark:text-slate-300`}>
+                            <td className={`px-2 text-right ${callItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-[var(--e6-ink-2)]`}>
                               {ce?.delta !== null && ce?.delta !== undefined ? ce.delta.toFixed(2) : '—'}
                             </td>
                             <td className={`px-2 text-right ${callItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-slate-500`}>
@@ -1181,21 +1181,21 @@ export function OptionChainView({
                         <td className={`px-2 text-right ${callItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-slate-600 dark:text-slate-400`}>
                           {ce?.ivPct !== null && ce?.ivPct !== undefined ? `${ce.ivPct.toFixed(1)}` : '—'}
                         </td>
-                        <td className={`px-2 text-right font-semibold ${callItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-slate-900 dark:text-[#F8FAFC]`}>
+                        <td className={`px-2 text-right font-semibold ${callItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-[var(--e6-ink)]`}>
                           {ce ? (
                             <span title={ce.priceSource === 'settlement' ? 'Zero volume: NSE official settlement mark' : undefined}>
                               {fmtInr(ce.ltp, 2)}
                               {ce.priceSource === 'settlement' && (
-                                <span className="ml-0.5 text-[9px] font-sans font-normal text-amber-600 dark:text-[#F59E0B]">*</span>
+                                <span className="ml-0.5 text-[9px] font-sans font-normal text-[var(--si-warn)]">*</span>
                               )}
                             </span>
                           ) : '—'}
                         </td>
 
-                        <td className="px-3 text-center bg-slate-100/80 dark:bg-[#1E293B]/80 font-bold text-slate-900 dark:text-[#F8FAFC] whitespace-nowrap">
+                        <td className="px-3 text-center bg-slate-100/80 dark:bg-[var(--e6-well)] font-bold text-[var(--e6-ink)] whitespace-nowrap">
                           <span>{fmtStrike(row.strike)}</span>
                           {(row.isAtm || row.isCallWall || row.isPutWall || row.isMaxPain) && (
-                            <span className="block text-[9px] font-sans font-semibold tracking-wide text-slate-500 dark:text-[#94A3B8]">
+                            <span className="block text-[9px] font-sans font-semibold tracking-wide text-[var(--e6-muted)]">
                               {[
                                 row.isAtm ? 'ATM' : '',
                                 row.isCallWall ? 'CW' : '',
@@ -1208,12 +1208,12 @@ export function OptionChainView({
                           )}
                         </td>
 
-                        <td className={`px-2 text-left font-semibold ${putItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-slate-900 dark:text-[#F8FAFC]`}>
+                        <td className={`px-2 text-left font-semibold ${putItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-[var(--e6-ink)]`}>
                           {pe ? (
                             <span title={pe.priceSource === 'settlement' ? 'Zero volume: NSE official settlement mark' : undefined}>
                               {fmtInr(pe.ltp, 2)}
                               {pe.priceSource === 'settlement' && (
-                                <span className="ml-0.5 text-[9px] font-sans font-normal text-amber-600 dark:text-[#F59E0B]">*</span>
+                                <span className="ml-0.5 text-[9px] font-sans font-normal text-[var(--si-warn)]">*</span>
                               )}
                             </span>
                           ) : '—'}
@@ -1226,7 +1226,7 @@ export function OptionChainView({
                             <td className={`px-2 text-left ${putItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-slate-500`}>
                               {pe?.theta !== null && pe?.theta !== undefined ? pe.theta.toFixed(1) : '—'}
                             </td>
-                            <td className={`px-2 text-left ${putItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-slate-600 dark:text-slate-300`}>
+                            <td className={`px-2 text-left ${putItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-[var(--e6-ink-2)]`}>
                               {pe?.delta !== null && pe?.delta !== undefined ? pe.delta.toFixed(2) : '—'}
                             </td>
                           </>
@@ -1234,10 +1234,10 @@ export function OptionChainView({
                         <td className={`px-2 text-left ${putItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} text-slate-600 dark:text-slate-400`}>
                           {pe ? fmtCompact(pe.volume) : '—'}
                         </td>
-                        <td className={`px-2 text-left ${putItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} ${pe && pe.oiChange > 0 ? 'text-emerald-600 dark:text-[#22C55E]' : pe && pe.oiChange < 0 ? 'text-red-600 dark:text-[#EF4444]' : 'text-slate-500'}`}>
+                        <td className={`px-2 text-left ${putItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} ${pe && pe.oiChange > 0 ? 'text-[var(--si-pos)]' : pe && pe.oiChange < 0 ? 'text-[var(--si-neg)]' : 'text-slate-500'}`}>
                           {pe ? `${pe.oiChange > 0 ? '+' : ''}${fmtCompact(pe.oiChange)}` : '—'}
                         </td>
-                        <td className={`px-2 text-left ${putItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} ${row.isPutWall ? 'font-bold text-emerald-600 dark:text-[#22C55E]' : 'text-slate-700 dark:text-slate-300'}`}>
+                        <td className={`px-2 text-left ${putItm ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''} ${row.isPutWall ? 'font-bold text-[var(--si-pos)]' : 'text-[var(--e6-ink-2)]'}`}>
                           {pe ? fmtCompact(pe.oi) : '—'}
                         </td>
                       </tr>
@@ -1248,10 +1248,10 @@ export function OptionChainView({
             </div>
 
             {/* Mobile Zero-Overflow Chain List */}
-            <div className="md:hidden divide-y divide-slate-100 dark:divide-[#253249]/60 font-mono tabular-nums text-xs">
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]/60 font-mono tabular-nums text-xs">
               {mobileSide === 'both' ? (
                 <>
-                  <div className="grid grid-cols-[1fr_auto_1fr] px-3 py-2 bg-slate-50 dark:bg-[#0F172A] text-[10px] font-sans font-semibold text-slate-500 dark:text-[#94A3B8]">
+                  <div className="grid grid-cols-[1fr_auto_1fr] px-3 py-2 bg-slate-50 dark:bg-[var(--e6-pocket)] text-[10px] font-sans font-semibold text-[var(--e6-muted)]">
                     <span>CE LTP / OI</span>
                     <span className="text-center">Strike</span>
                     <span className="text-right">PE LTP / OI</span>
@@ -1262,19 +1262,19 @@ export function OptionChainView({
                       type="button"
                       onClick={() => setSelectedStrike(row.strike)}
                       className={`w-full min-h-[46px] grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 py-2 text-left cursor-pointer ${
-                        row.isAtm ? 'bg-[#3B82F6]/10' : ''
+                        row.isAtm ? 'bg-[var(--si-violet-soft)]' : ''
                       }`}
                     >
                       <div>
-                        <span className="block font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                        <span className="block font-semibold text-[var(--e6-ink)]">
                           {row.call ? `₹${fmtInr(row.call.ltp, 1)}` : '—'}
                         </span>
-                        <span className={`block text-[10px] ${row.isCallWall ? 'text-red-600 dark:text-[#EF4444] font-semibold' : 'text-slate-500'}`}>
+                        <span className={`block text-[10px] ${row.isCallWall ? 'text-[var(--si-neg)] font-semibold' : 'text-slate-500'}`}>
                           {row.call ? fmtCompact(row.call.oi) : '—'}
                         </span>
                       </div>
                       <div className="text-center px-2">
-                        <span className="font-bold text-slate-900 dark:text-[#F8FAFC]">
+                        <span className="font-bold text-[var(--e6-ink)]">
                           {fmtStrike(row.strike)}
                         </span>
                         {(row.isAtm || row.isCallWall || row.isPutWall) && (
@@ -1286,10 +1286,10 @@ export function OptionChainView({
                         )}
                       </div>
                       <div className="text-right">
-                        <span className="block font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                        <span className="block font-semibold text-[var(--e6-ink)]">
                           {row.put ? `₹${fmtInr(row.put.ltp, 1)}` : '—'}
                         </span>
-                        <span className={`block text-[10px] ${row.isPutWall ? 'text-emerald-600 dark:text-[#22C55E] font-semibold' : 'text-slate-500'}`}>
+                        <span className={`block text-[10px] ${row.isPutWall ? 'text-[var(--si-pos)] font-semibold' : 'text-slate-500'}`}>
                           {row.put ? fmtCompact(row.put.oi) : '—'}
                         </span>
                       </div>
@@ -1298,7 +1298,7 @@ export function OptionChainView({
                 </>
               ) : (
                 <>
-                  <div className="grid grid-cols-4 px-3 py-2 bg-slate-50 dark:bg-[#0F172A] text-[10px] font-sans font-semibold text-slate-500 dark:text-[#94A3B8]">
+                  <div className="grid grid-cols-4 px-3 py-2 bg-slate-50 dark:bg-[var(--e6-pocket)] text-[10px] font-sans font-semibold text-[var(--e6-muted)]">
                     <span>Strike</span>
                     <span className="text-right">LTP</span>
                     <span className="text-right">OI / Δ</span>
@@ -1312,16 +1312,16 @@ export function OptionChainView({
                         type="button"
                         onClick={() => setSelectedStrike(row.strike)}
                         className={`w-full min-h-[44px] grid grid-cols-4 items-center px-3 py-2 text-left cursor-pointer ${
-                          row.isAtm ? 'bg-[#3B82F6]/10' : ''
+                          row.isAtm ? 'bg-[var(--si-violet-soft)]' : ''
                         }`}
                       >
-                        <span className="font-bold text-slate-900 dark:text-[#F8FAFC]">
+                        <span className="font-bold text-[var(--e6-ink)]">
                           {fmtStrike(row.strike)}
                         </span>
-                        <span className="text-right font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                        <span className="text-right font-semibold text-[var(--e6-ink)]">
                           {leg ? `₹${fmtInr(leg.ltp, 1)}` : '—'}
                         </span>
-                        <span className="text-right text-[11px] text-slate-600 dark:text-slate-300">
+                        <span className="text-right text-[11px] text-[var(--e6-ink-2)]">
                           {leg
                             ? `${fmtCompact(leg.oi)} / ${leg.delta !== null ? leg.delta.toFixed(2) : '—'}`
                             : '—'}
@@ -1338,7 +1338,7 @@ export function OptionChainView({
           </section>
 
           {/* Analytical Disclaimer */}
-          <p className="flex items-start gap-2 text-[11px] leading-relaxed text-slate-500 dark:text-[#94A3B8]">
+          <p className="flex items-start gap-2 text-[11px] leading-relaxed text-[var(--e6-muted)]">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-500" aria-hidden="true" />
             <span>
               Analytical disclaimer: Option upside scores are deterministic quantitative indicators derived from
@@ -1375,19 +1375,19 @@ function KpiCell({
 }) {
   const valColor =
     tone === 'positive'
-      ? 'text-emerald-600 dark:text-[#22C55E]'
+      ? 'text-[var(--si-pos)]'
       : tone === 'negative'
-      ? 'text-red-600 dark:text-[#EF4444]'
-      : 'text-slate-900 dark:text-[#F8FAFC]';
+      ? 'text-[var(--si-neg)]'
+      : 'text-[var(--e6-ink)]';
   return (
-    <div className="p-3 rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] space-y-0.5 min-w-0">
-      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#94A3B8] truncate">
+    <div className="p-3 e6-card space-y-0.5 min-w-0">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--e6-muted)] truncate">
         {label}
       </p>
       <p className={`font-mono text-base sm:text-lg font-bold tabular-nums truncate ${valColor}`}>
         {value}
       </p>
-      <p className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-[#94A3B8] truncate">
+      <p className="text-[10px] font-mono tabular-nums text-[var(--e6-muted)] truncate">
         {sub}
       </p>
     </div>
@@ -1434,14 +1434,14 @@ function StrikeDetailModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-2xl max-h-[88vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#111827] p-5 space-y-4 thin-scroll"
+        className="w-full sm:max-w-2xl max-h-[88vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--e6-edge)] bg-[var(--e6-tile-top)] p-5 space-y-4 thin-scroll"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+            <h2 className="font-display text-lg font-bold font-mono tabular-nums text-[var(--e6-ink)]">
               {snapshot.symbol} · ₹{fmtStrike(row.strike)}
             </h2>
-            <p className="text-xs font-mono text-slate-500 dark:text-[#94A3B8]">
+            <p className="text-xs font-mono text-[var(--e6-muted)]">
               {formatExpiryShort(snapshot.expiryDate)} · {snapshot.dte} DTE · Spot ₹
               {fmtInr(snapshot.spotPrice)} ({row.distancePct >= 0 ? '+' : ''}
               {row.distancePct.toFixed(2)}%)
@@ -1451,27 +1451,27 @@ function StrikeDetailModal({
             type="button"
             onClick={onClose}
             aria-label="Close strike details"
-            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-[#253249] text-slate-500 hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer"
+            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-[var(--e6-edge)] text-slate-500 hover:text-[var(--e6-ink)] cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1 border-t border-slate-200 dark:border-[#253249]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1 border-t border-[var(--e6-edge)]">
           <LegBreakdown title="Call (CE)" leg={row.call} />
           <LegBreakdown title="Put (PE)" leg={row.put} />
         </div>
 
         {callPayoffScenarios.length > 0 && row.call && (
-          <div className="pt-3 border-t border-slate-200 dark:border-[#253249] space-y-2">
-            <p className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+          <div className="pt-3 border-t border-[var(--e6-edge)] space-y-2">
+            <p className="text-xs font-semibold text-[var(--e6-ink)]">
               Call Expiry P&amp;L Estimate (1 Lot = {row.call.lotSize} qty)
             </p>
             <div className="grid grid-cols-5 gap-1.5 text-center font-mono tabular-nums text-[11px]">
               {callPayoffScenarios.map((s) => (
                 <div
                   key={s.movePct}
-                  className="py-2 px-1 rounded-lg border border-slate-200 dark:border-[#253249] bg-slate-50 dark:bg-[#172033]"
+                  className="py-2 px-1 rounded-lg border border-[var(--e6-edge)] bg-[var(--e6-pocket)]"
                 >
                   <span className="block text-[10px] text-slate-500">
                     {s.movePct > 0 ? `+${s.movePct}%` : `${s.movePct}%`}
@@ -1479,8 +1479,8 @@ function StrikeDetailModal({
                   <span
                     className={`block font-bold ${
                       s.pnlPerLot >= 0
-                        ? 'text-emerald-600 dark:text-[#22C55E]'
-                        : 'text-red-600 dark:text-[#EF4444]'
+                        ? 'text-[var(--si-pos)]'
+                        : 'text-[var(--si-neg)]'
                     }`}
                   >
                     {s.pnlPerLot >= 0 ? '+' : ''}
@@ -1500,7 +1500,7 @@ function LegBreakdown({ title, leg }: { title: string; leg: OptionLeg | null }) 
   if (!leg) {
     return (
       <div className="space-y-1 text-xs text-slate-500">
-        <p className="font-semibold text-slate-700 dark:text-slate-300">{title}</p>
+        <p className="font-semibold text-[var(--e6-ink-2)]">{title}</p>
         <p>No active contract data.</p>
       </div>
     );
@@ -1508,12 +1508,12 @@ function LegBreakdown({ title, leg }: { title: string; leg: OptionLeg | null }) 
   return (
     <div className="space-y-2 text-xs">
       <div className="flex items-baseline justify-between">
-        <p className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+        <p className="font-semibold text-[var(--e6-ink)]">
           {title} · {leg.moneyness}
         </p>
         <span className={`font-medium ${buildupClass(leg.buildup)}`}>{leg.buildup}</span>
       </div>
-      <div className="space-y-1 font-mono tabular-nums text-[11px] divide-y divide-slate-100 dark:divide-[#253249]/60">
+      <div className="space-y-1 font-mono tabular-nums text-[11px] divide-y divide-slate-100 dark:divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]/60">
         {[
           [
             leg.priceSource === 'settlement'
@@ -1535,8 +1535,8 @@ function LegBreakdown({ title, leg }: { title: string; leg: OptionLeg | null }) 
           ['Theta / Vega', `${leg.theta !== null ? leg.theta.toFixed(2) : '—'} / ${leg.vega !== null ? leg.vega.toFixed(2) : '—'}`],
         ].map(([k, v]) => (
           <div key={k} className="py-1 flex items-center justify-between gap-2">
-            <span className="font-sans text-slate-500 dark:text-[#94A3B8]">{k}</span>
-            <span className="text-slate-900 dark:text-[#F8FAFC] font-medium">{v}</span>
+            <span className="font-sans text-[var(--e6-muted)]">{k}</span>
+            <span className="text-[var(--e6-ink)] font-medium">{v}</span>
           </div>
         ))}
       </div>

@@ -47,16 +47,16 @@ export function SettingsView({
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-[#F8FAFC]">
+        <h1 className="font-display text-2xl font-bold text-[var(--e6-ink)]">
           Settings, Sources &amp; Compliance
         </h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-[#94A3B8]">
+        <p className="mt-1 text-sm text-[var(--e6-ink-2)]">
           Account sync, display preferences, source hierarchy coverage, and regulatory transparency disclosures.
         </p>
       </div>
 
       {/* Account & Cloud Sync */}
-      <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-5 space-y-4">
+      <div className="e6-card p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             {user ? (
@@ -64,24 +64,24 @@ export function SettingsView({
                 <img
                   src={safePhoto}
                   alt=""
-                  className="w-10 h-10 rounded-full object-cover shrink-0 border border-slate-200 dark:border-[#253249]"
+                  className="w-10 h-10 rounded-full object-cover shrink-0 border border-[var(--e6-edge)]"
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <div className="w-10 h-10 rounded-full bg-[#3B82F6] text-white text-sm font-bold flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full e6-key text-sm font-bold flex items-center justify-center shrink-0">
                   {(user.displayName || user.email || 'I').charAt(0).toUpperCase()}
                 </div>
               )
             ) : (
-              <div className="w-10 h-10 rounded-full bg-[#3B82F6]/12 text-[#3B82F6] flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-full bg-[var(--si-violet-soft)] text-[var(--e6-accent)] flex items-center justify-center shrink-0">
                 <Cloud className="w-5 h-5" aria-hidden="true" />
               </div>
             )}
             <div className="min-w-0">
-              <h2 className="font-display text-sm font-bold text-slate-900 dark:text-[#F8FAFC] truncate">
+              <h2 className="font-display text-sm font-bold text-[var(--e6-ink)] truncate">
                 {user ? user.displayName || 'Google Account' : 'Cloud Watchlist Sync'}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-[#94A3B8] truncate">
+              <p className="text-xs text-[var(--e6-muted)] truncate">
                 {user
                   ? `${user.email} · ${watchlistCount} lists · ${savedStockCount} listed stocks synced`
                   : 'Sign in with Google to save your watchlists, NSE/BSE listed stocks, and alert preferences across devices.'}
@@ -93,7 +93,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={() => void signOutUser()}
-              className="min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg border border-red-500/40 text-red-600 dark:text-[#EF4444] hover:bg-red-50 dark:hover:bg-[#EF4444]/10 shrink-0 cursor-pointer"
+              className="min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg border border-red-500/40 text-[var(--si-neg)] hover:bg-red-50 dark:hover:bg-[var(--si-neg-soft)] shrink-0 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Sign out</span>
@@ -103,7 +103,7 @@ export function SettingsView({
               type="button"
               onClick={() => void signInWithGoogle()}
               disabled={signingIn}
-              className="min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg bg-[#3B82F6] hover:bg-blue-600 text-white disabled:opacity-60 shrink-0 cursor-pointer"
+              className="min-h-[40px] px-4 inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg e6-key disabled:opacity-60 shrink-0 cursor-pointer"
             >
               {signingIn ? (
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -118,7 +118,7 @@ export function SettingsView({
         </div>
 
         {(authError || profileSyncError) && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-lg border border-red-500/40 bg-red-50 dark:bg-[#EF4444]/10 text-xs text-red-700 dark:text-[#EF4444]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-lg border border-[color-mix(in_srgb,var(--si-neg)_34%,transparent)] bg-[var(--si-neg-soft)] text-xs text-[var(--si-neg)]">
             <span className="leading-relaxed">{authError || profileSyncError}</span>
             <div className="flex items-center gap-3 shrink-0">
               {!authError && profileSyncError && user && (
@@ -152,51 +152,56 @@ export function SettingsView({
       />
 
       {/* Preferences */}
-      <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-5 space-y-5">
+      <div className="e6-card p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">Appearance</h2>
-            <p className="text-xs text-slate-500 dark:text-[#94A3B8]">Switch between professional dark mode and daylight light mode.</p>
+            <h2 className="font-display text-sm font-bold text-[var(--e6-ink)]">Appearance</h2>
+            <p className="text-xs text-[var(--e6-muted)]">Switch between Light Lavender Slab and Dark Obsidian-Violet Slab.</p>
           </div>
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#0B1120]">
+          <div className="e6-pocket flex items-center gap-1.5 p-1.5 rounded-[12px]">
             <button
               type="button"
-              onClick={() => onChangeTheme('dark')}
-              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-md cursor-pointer ${
-                theme === 'dark' ? 'bg-[#172033] text-[#F8FAFC]' : 'text-slate-600'
-              }`}
-            >
-              <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-              Dark
-            </button>
-            <button
-              type="button"
+              aria-pressed={theme === 'light'}
               onClick={() => onChangeTheme('light')}
-              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-md cursor-pointer ${
-                theme === 'light' ? 'bg-white text-slate-900 shadow-sm' : 'text-[#94A3B8]'
+              className={`min-h-[34px] inline-flex items-center gap-2 px-3 text-xs cursor-pointer ${
+                theme === 'light' ? 'e6-key-quiet font-semibold' : 'text-[var(--e6-muted)] hover:text-[var(--e6-ink)] rounded-[9px]'
               }`}
             >
               <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-              Light
+              <span>Light Lavender</span>
+              <span className="e6-led" data-on={theme === 'light' ? 'true' : 'false'} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-pressed={theme === 'dark'}
+              onClick={() => onChangeTheme('dark')}
+              className={`min-h-[34px] inline-flex items-center gap-2 px-3 text-xs cursor-pointer ${
+                theme === 'dark' ? 'e6-key-quiet font-semibold' : 'text-[var(--e6-muted)] hover:text-[var(--e6-ink)] rounded-[9px]'
+              }`}
+            >
+              <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Dark Obsidian</span>
+              <span className="e6-led" data-on={theme === 'dark' ? 'true' : 'false'} aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-slate-200 dark:border-[#253249]">
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t e6-divider">
           <div>
-            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">Display Timezone</h2>
-            <p className="text-xs text-slate-500 dark:text-[#94A3B8]">Indian Standard Time (IST) is default for NSE/BSE schedules.</p>
+            <h2 className="font-display text-sm font-bold text-[var(--e6-ink)]">Display Timezone</h2>
+            <p className="text-xs text-[var(--e6-muted)]">Indian Standard Time (IST) is default for NSE/BSE schedules.</p>
           </div>
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#0B1120]">
+          <div className="e6-pocket flex items-center gap-1.5 p-1.5 rounded-[12px]">
             {(['IST', 'UTC', 'EST'] as TimeZoneCode[]).map((tz) => (
               <button
                 key={tz}
                 type="button"
+                aria-pressed={timeZone === tz}
                 onClick={() => onChangeTimeZone(tz)}
-                className={`min-h-[36px] px-3 text-xs font-mono font-semibold rounded-md cursor-pointer ${
+                className={`min-h-[34px] px-3 text-xs font-mono font-semibold cursor-pointer ${
                   timeZone === tz
-                    ? 'bg-white dark:bg-[#172033] text-slate-900 dark:text-[#F8FAFC]'
-                    : 'text-slate-600 dark:text-[#94A3B8]'
+                    ? 'e6-key-quiet'
+                    : 'text-[var(--e6-muted)] hover:text-[var(--e6-ink)] rounded-[9px]'
                 }`}
               >
                 {tz}
@@ -207,23 +212,23 @@ export function SettingsView({
       </div>
 
       {/* Source Coverage Panel */}
-      <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] overflow-hidden">
-        <div className="p-5 border-b border-slate-200 dark:border-[#253249] flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-[#3B82F6]" aria-hidden="true" />
-          <h2 className="font-display text-base font-bold text-slate-900 dark:text-[#F8FAFC]">
+      <div className="e6-card overflow-hidden">
+        <div className="p-5 border-b border-[var(--e6-edge)] flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4 text-[var(--e6-accent)]" aria-hidden="true" />
+          <h2 className="font-display text-base font-bold text-[var(--e6-ink)]">
             Source Coverage Hierarchy (Levels 1–4)
           </h2>
         </div>
-        <div className="divide-y divide-slate-200 dark:divide-[#253249]">
+        <div className="divide-y divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]">
           {SOURCE_COVERAGE_STATUS.map((row) => (
             <div key={row.tier} className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div>
-                <p className="font-semibold text-slate-900 dark:text-[#F8FAFC]">{row.tier}</p>
-                <p className="text-slate-500 dark:text-[#94A3B8] mt-0.5">{row.sources}</p>
+                <p className="font-semibold text-[var(--e6-ink)]">{row.tier}</p>
+                <p className="text-[var(--e6-muted)] mt-0.5">{row.sources}</p>
               </div>
               <div className="sm:text-right shrink-0">
-                <p className="font-medium text-slate-800 dark:text-slate-200">{row.status}</p>
-                <p className="text-slate-500 dark:text-[#94A3B8]">{row.access}</p>
+                <p className="font-medium text-[var(--e6-ink)]">{row.status}</p>
+                <p className="text-[var(--e6-muted)]">{row.access}</p>
               </div>
             </div>
           ))}
@@ -231,8 +236,8 @@ export function SettingsView({
       </div>
 
       {/* Compliance Notice */}
-      <div className="rounded-xl border border-slate-200 dark:border-[#253249] bg-white dark:bg-[#172033] p-5 space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-        <h2 className="font-display text-sm font-bold text-slate-900 dark:text-[#F8FAFC]">
+      <div className="e6-card p-5 space-y-2 text-xs text-[var(--e6-ink-2)] leading-relaxed">
+        <h2 className="font-display text-sm font-bold text-[var(--e6-ink)]">
           Financial Risk &amp; Anti-Hallucination Disclosures
         </h2>
         <ul className="list-disc pl-5 space-y-1">
