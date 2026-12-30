@@ -229,6 +229,151 @@ service cloud.firestore {
         && data.updatedAtMs >= 0;
     }
 
+    function isValidBmpPreset(data, userId, presetId) {
+      return data.keys().hasAll(['ownerId', 'id', 'name', 'mode', 'settingsJson', 'savedAt'])
+        && data.keys().hasOnly(['ownerId', 'id', 'name', 'mode', 'settingsJson', 'savedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.id is string
+        && data.id == presetId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.mode is string
+        && data.mode in ['STRICT', 'BALANCED', 'AGGRESSIVE']
+        && data.settingsJson is string
+        && data.settingsJson.size() >= 2
+        && data.settingsJson.size() <= 16000
+        && data.savedAt is string
+        && data.savedAt.size() >= 1
+        && data.savedAt.size() <= 40;
+    }
+
+    function isValidBmpPrediction(data, userId, predId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'predictionId',
+          'symbol',
+          'targetSession',
+          'predictedDirection',
+          'researchScore',
+          'predictionTimestamp',
+          'payloadJson'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'predictionId',
+          'symbol',
+          'targetSession',
+          'predictedDirection',
+          'researchScore',
+          'predictionTimestamp',
+          'payloadJson'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.predictionId is string
+        && data.predictionId == predId
+        && data.symbol is string
+        && data.symbol.size() >= 1
+        && data.symbol.size() <= 24
+        && data.targetSession is string
+        && data.targetSession.size() >= 1
+        && data.targetSession.size() <= 16
+        && data.predictedDirection is string
+        && data.predictedDirection in ['UP', 'DOWN', 'WATCH', 'SKIP']
+        && data.researchScore is number
+        && data.researchScore >= 0
+        && data.researchScore <= 100
+        && data.predictionTimestamp is string
+        && data.predictionTimestamp.size() >= 1
+        && data.predictionTimestamp.size() <= 40
+        && data.payloadJson is string
+        && data.payloadJson.size() >= 2
+        && data.payloadJson.size() <= 32000;
+    }
+
+    function isValidBmpOutcome(data, userId, outcomeId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'outcomeId',
+          'predictionId',
+          'targetSession',
+          'closingTargetAchieved',
+          'evaluatedAt',
+          'payloadJson'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'outcomeId',
+          'predictionId',
+          'targetSession',
+          'closingTargetAchieved',
+          'evaluatedAt',
+          'payloadJson'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.outcomeId is string
+        && data.outcomeId == outcomeId
+        && isValidId(data.predictionId)
+        && data.targetSession is string
+        && data.targetSession.size() >= 1
+        && data.targetSession.size() <= 16
+        && data.closingTargetAchieved is bool
+        && data.evaluatedAt is string
+        && data.evaluatedAt.size() >= 1
+        && data.evaluatedAt.size() <= 40
+        && data.payloadJson is string
+        && data.payloadJson.size() >= 2
+        && data.payloadJson.size() <= 16000;
+    }
+
+    function isValidBmpAlert(data, userId, alertId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'fingerprint',
+          'symbol',
+          'read',
+          'dismissed',
+          'predictionTimestamp',
+          'payloadJson'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'fingerprint',
+          'symbol',
+          'read',
+          'dismissed',
+          'predictionTimestamp',
+          'payloadJson'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.id is string
+        && data.id == alertId
+        && data.fingerprint is string
+        && data.fingerprint.size() >= 1
+        && data.fingerprint.size() <= 120
+        && data.symbol is string
+        && data.symbol.size() >= 1
+        && data.symbol.size() <= 24
+        && data.read is bool
+        && data.dismissed is bool
+        && data.predictionTimestamp is string
+        && data.predictionTimestamp.size() >= 1
+        && data.predictionTimestamp.size() <= 40
+        && data.payloadJson is string
+        && data.payloadJson.size() >= 2
+        && data.payloadJson.size() <= 16000;
+    }
+
     // /users/{userId} — PII-isolated profile (owner only)
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -359,6 +504,81 @@ service cloud.firestore {
           && incoming().broker == existing().broker;
 
         allow delete: if isOwner(userId) && isValidId(userId) && docId == 'angelone';
+      }
+
+      // /users/{userId}/bmpPresets/{presetId}
+      match /bmpPresets/{presetId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(presetId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(presetId)
+          && isValidBmpPreset(incoming(), userId, presetId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(presetId)
+          && isValidBmpPreset(incoming(), userId, presetId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id;
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(presetId);
+      }
+
+      // /users/{userId}/bmpPredictions/{predictionId} — strictly immutable
+      match /bmpPredictions/{predictionId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(predictionId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(predictionId)
+          && isValidBmpPrediction(incoming(), userId, predictionId);
+
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // /users/{userId}/bmpPredictionOutcomes/{outcomeId}
+      match /bmpPredictionOutcomes/{outcomeId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(outcomeId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(outcomeId)
+          && isValidBmpOutcome(incoming(), userId, outcomeId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(outcomeId)
+          && isValidBmpOutcome(incoming(), userId, outcomeId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().predictionId == existing().predictionId;
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(outcomeId);
+      }
+
+      // /users/{userId}/bmpAlerts/{alertId}
+      match /bmpAlerts/{alertId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(alertId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(alertId)
+          && isValidBmpAlert(incoming(), userId, alertId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(alertId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().fingerprint == existing().fingerprint
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'dismissed']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(alertId);
       }
     }
   }

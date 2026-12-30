@@ -5,6 +5,7 @@ import { GoogleGenAI } from '@google/genai';
 import { smartApiRouter } from './smartapiRoutes.ts';
 import { optionsRouter } from './optionsRoutes.ts';
 import { marketRouter } from './marketRoutes.ts';
+import { bmpRouter } from './bmpRoutes.ts';
 import {
   buildScreenerCsv,
   computeUniverseBreadth,
@@ -187,7 +188,7 @@ async function loadBseData(): Promise<{
   };
 }
 
-async function getScreenerCache(forceRefresh = false): Promise<ScreenerCache> {
+export async function getScreenerCache(forceRefresh = false): Promise<ScreenerCache> {
   if (!forceRefresh && screenerCache && Date.now() < screenerCache.expiresAt) {
     return screenerCache;
   }
@@ -329,6 +330,7 @@ app.use(express.json({ limit: '1mb' }));
 app.use('/api/smartapi', smartApiRouter);
 app.use('/api/options', optionsRouter);
 app.use('/api/market', marketRouter);
+app.use('/api/bmp', bmpRouter);
 
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({

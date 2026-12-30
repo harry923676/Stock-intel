@@ -282,6 +282,67 @@
         "expiresAtMs",
         "updatedAtMs"
       ]
+    },
+    "BmpPreset": {
+      "title": "BmpPreset",
+      "description": "User-saved Big Move Predictor AI scanner preset.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "mode": { "type": "string", "enum": ["STRICT", "BALANCED", "AGGRESSIVE"] },
+        "settingsJson": { "type": "string", "minLength": 2, "maxLength": 16000 },
+        "savedAt": { "type": "string", "minLength": 1, "maxLength": 40 }
+      },
+      "required": ["ownerId", "id", "name", "mode", "settingsJson", "savedAt"]
+    },
+    "BmpPrediction": {
+      "title": "BmpPrediction",
+      "description": "Immutable pre-market or advance prediction record created before outcomes are known.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "predictionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "targetSession": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "predictedDirection": { "type": "string", "enum": ["UP", "DOWN", "WATCH", "SKIP"] },
+        "researchScore": { "type": "number" },
+        "predictionTimestamp": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 32000 }
+      },
+      "required": ["ownerId", "predictionId", "symbol", "targetSession", "predictedDirection", "researchScore", "predictionTimestamp", "payloadJson"]
+    },
+    "BmpPredictionOutcome": {
+      "title": "BmpPredictionOutcome",
+      "description": "Post-market outcome evaluation stored separately from immutable prediction records.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "outcomeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "predictionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetSession": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "closingTargetAchieved": { "type": "boolean" },
+        "evaluatedAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 16000 }
+      },
+      "required": ["ownerId", "outcomeId", "predictionId", "targetSession", "closingTargetAchieved", "evaluatedAt", "payloadJson"]
+    },
+    "BmpAlert": {
+      "title": "BmpAlert",
+      "description": "Deduplicated Big Move Predictor AI alert record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fingerprint": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "read": { "type": "boolean" },
+        "dismissed": { "type": "boolean" },
+        "predictionTimestamp": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 16000 }
+      },
+      "required": ["ownerId", "id", "fingerprint", "symbol", "read", "dismissed", "predictionTimestamp", "payloadJson"]
     }
   },
   "firestore": {
@@ -304,6 +365,22 @@
     "/users/{userId}/brokerSecrets/{docId}": {
       "schema": { "$ref": "#/entities/BrokerSecretVault" },
       "description": "Encrypted broker credentials and 24-hour session tokens (owner single-doc access only, listing disabled)."
+    },
+    "/users/{userId}/bmpPresets/{presetId}": {
+      "schema": { "$ref": "#/entities/BmpPreset" },
+      "description": "User-owned Big Move Predictor AI scanner presets."
+    },
+    "/users/{userId}/bmpPredictions/{predictionId}": {
+      "schema": { "$ref": "#/entities/BmpPrediction" },
+      "description": "Immutable Big Move Predictor AI predictions (create/read only; update & delete denied)."
+    },
+    "/users/{userId}/bmpPredictionOutcomes/{outcomeId}": {
+      "schema": { "$ref": "#/entities/BmpPredictionOutcome" },
+      "description": "Separate outcome evaluations linked to immutable BMP predictions."
+    },
+    "/users/{userId}/bmpAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/BmpAlert" },
+      "description": "User-owned deduplicated BMP alerts."
     }
   }
 }

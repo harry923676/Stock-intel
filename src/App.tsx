@@ -3,6 +3,7 @@ import {
   Activity,
   Bookmark,
   CalendarDays,
+  Crosshair,
   Layers,
   LayoutDashboard,
   Menu,
@@ -35,6 +36,7 @@ import { ScreenerView } from './components/ScreenerView';
 import { SettingsView } from './components/SettingsView';
 import { StockAnalysisView } from './components/StockAnalysisView';
 import { WatchlistView } from './components/WatchlistView';
+import { BigMovePredictorView } from './components/bmp/BigMovePredictorView';
 import { useAuth } from './contexts/AuthContext';
 import {
   createWatchlistCloud,
@@ -1035,6 +1037,7 @@ export default function App() {
 
   const navItems: Array<{ id: NavView; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+    { id: 'bmp', label: 'Big Move Predictor AI', icon: Crosshair },
     { id: 'screener', label: 'Screener', icon: SlidersHorizontal },
     { id: 'options', label: 'Option Chain', icon: Layers },
     { id: 'news', label: 'News Desk', icon: Newspaper },
@@ -1334,6 +1337,14 @@ export default function App() {
                 handleNavigateView('assistant');
               }}
               onNavigate={handleNavigateView}
+            />
+          )}
+
+          {view === 'bmp' && (
+            <BigMovePredictorView
+              watchlistSymbols={allWatchlistSymbols}
+              onToggleWatchlist={handleTogglePrimaryWatchlist}
+              smartApiConnected={Boolean(smartApiStatus?.connected)}
             />
           )}
 

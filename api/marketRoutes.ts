@@ -56,7 +56,7 @@ let indicesInFlight: Promise<{ indices: MarketIndex[]; nseIndexDate: string | nu
 const quoteCache = new Map<string, CachedEntry<ParsedYahooQuote>>();
 const historyCache = new Map<string, CachedEntry<StockHistoryData>>();
 
-async function fetchYahooChartRaw(
+export async function fetchYahooChartRaw(
   yahooSymbol: string,
   range: '5d' | '3mo',
   interval: '1d'
