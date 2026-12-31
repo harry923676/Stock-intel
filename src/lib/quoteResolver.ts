@@ -5,6 +5,12 @@ import type {
   PricedInStatus,
   PriceConfirmationStatus,
 } from '../types/market';
+import {
+  alignExpectedPctBand,
+  evaluatePriceTrendAlignment,
+  type DirectionAlignmentStatus,
+  type TrendDirectionState,
+} from './directionAlignment';
 
 export type QuoteSource = 'live' | 'market' | 'eod' | 'none';
 
@@ -238,82 +244,33 @@ export function overlayLiveScreenerStocks(
 export interface PriceConfirmationResult {
   priceConfirmation: PriceConfirmationStatus;
   effectiveDirection: ImpactDirection;
+  alignmentStatus: DirectionAlignmentStatus;
+  directionOverridden: boolean;
   confirmationNote: string;
   pricedInOverride?: PricedInStatus;
 }
 
 /**
- * Pure price-confirmation gate reconciling a catalyst's immutable raw news
- * sentiment against real exchange price change. Prevents Positive tags on
- * falling stocks and Negative tags on rising stocks.
+ * Pure price + trend confirmation gate delegating to the authoritative shared
+ * directionAlignment module. Never returns Positive on falling stocks or
+ * Negative on rising stocks.
  */
 export function evaluatePriceConfirmation(
   rawDirection: ImpactDirection,
   dayChangePct: number,
   hasQuote: boolean,
-  thresholdPct = 0.25
+  thresholdPct = 0.25,
+  trendState: TrendDirectionState = 'Unavailable',
+  trendSlope5dPct: number | null = null
 ): PriceConfirmationResult {
-  if (!hasQuote || !Number.isFinite(dayChangePct)) {
-    return {
-      priceConfirmation: 'UNAVAILABLE',
-      effectiveDirection: rawDirection,
-      confirmationNote: 'Exchange quote pending — price reaction not yet confirmed.',
-    };
-  }
-
-  const moveStr = `${dayChangePct >= 0 ? '+' : ''}${dayChangePct.toFixed(2)}%`;
-
-  if (rawDirection === 'Positive') {
-    if (dayChangePct >= thresholdPct) {
-      return {
-        priceConfirmation: 'CONFIRMED',
-        effectiveDirection: 'Positive',
-        confirmationNote: `Price confirms positive catalyst (${moveStr}).`,
-      };
-    }
-    if (dayChangePct <= -thresholdPct) {
-      return {
-        priceConfirmation: 'CONFLICT',
-        effectiveDirection: 'Mixed',
-        confirmationNote: `News: Positive · Price: ${moveStr} (Sell-the-news / Priced-In conflict).`,
-        pricedInOverride: 'Possibly fully priced in',
-      };
-    }
-    return {
-      priceConfirmation: 'AWAITING',
-      effectiveDirection: 'Positive',
-      confirmationNote: `News: Positive · Price flat (${moveStr}), awaiting follow-through.`,
-    };
-  }
-
-  if (rawDirection === 'Negative') {
-    if (dayChangePct <= -thresholdPct) {
-      return {
-        priceConfirmation: 'CONFIRMED',
-        effectiveDirection: 'Negative',
-        confirmationNote: `Price confirms negative catalyst (${moveStr}).`,
-      };
-    }
-    if (dayChangePct >= thresholdPct) {
-      return {
-        priceConfirmation: 'CONFLICT',
-        effectiveDirection: 'Mixed',
-        confirmationNote: `News: Negative · Price: ${moveStr} (Short-covering / Priced-In conflict).`,
-        pricedInOverride: 'Possible market overreaction',
-      };
-    }
-    return {
-      priceConfirmation: 'AWAITING',
-      effectiveDirection: 'Negative',
-      confirmationNote: `News: Negative · Price flat (${moveStr}), awaiting follow-through.`,
-    };
-  }
-
-  return {
-    priceConfirmation: Math.abs(dayChangePct) < thresholdPct ? 'AWAITING' : 'CONFIRMED',
-    effectiveDirection: rawDirection,
-    confirmationNote: `${rawDirection} disclosure · Price ${moveStr}.`,
-  };
+  return evaluatePriceTrendAlignment({
+    rawDirection,
+    dayChangePct,
+    hasQuote,
+    trendState,
+    trendSlope5dPct,
+    thresholdPct,
+  });
 }
 
 /**
@@ -331,23 +288,59 @@ export function applyQuotesToEvents(
     const rawNewsDirection = ev.rawNewsDirection ?? ev.impactDirection;
     const quote = resolvedQuotes[upper];
     if (!quote || quote.source === 'none' || quote.price <= 0) {
-      const check = evaluatePriceConfirmation(rawNewsDirection, 0, false);
+      // Preserve server-verified quote/trend alignment if already present on the event
+      if (ev.quoteSource && ev.quoteSource !== 'none' && ev.currentPrice > 0) {
+        return ev;
+      }
+      const check = evaluatePriceConfirmation(rawNewsDirection, 0, false, 0.25, ev.trendState, ev.trendSlope5dPct);
       return {
         ...ev,
         rawNewsDirection,
+        impactDirection: check.effectiveDirection,
         priceConfirmation: check.priceConfirmation,
+        alignmentStatus: check.alignmentStatus,
+        directionOverridden: check.directionOverridden,
         confirmationNote: check.confirmationNote,
+        expectedPctLow: null,
+        expectedPctHigh: null,
+        expectedPriceLow: null,
+        expectedPriceHigh: null,
         quoteSource: 'none',
         resolvedSymbol: resolveQuerySymbol(upper),
       };
     }
 
-    const check = evaluatePriceConfirmation(rawNewsDirection, quote.changePct, true);
+    const check = evaluatePriceConfirmation(
+      rawNewsDirection,
+      quote.changePct,
+      true,
+      0.25,
+      ev.trendState ?? 'Unavailable',
+      ev.trendSlope5dPct ?? null
+    );
+
+    const prevAbsLow =
+      ev.expectedPctLow !== null && ev.expectedPctHigh !== null
+        ? Math.min(Math.abs(ev.expectedPctLow), Math.abs(ev.expectedPctHigh))
+        : 1.0;
+    const prevAbsHigh =
+      ev.expectedPctLow !== null && ev.expectedPctHigh !== null
+        ? Math.max(Math.abs(ev.expectedPctLow), Math.abs(ev.expectedPctHigh))
+        : 3.0;
+    const band = alignExpectedPctBand(check.effectiveDirection, prevAbsLow, prevAbsHigh);
 
     const expectedPriceLow =
-      ev.expectedPctLow !== null ? round2(quote.price * (1 + ev.expectedPctLow / 100)) : null;
+      band.low !== null ? round2(quote.price * (1 + band.low / 100)) : null;
     const expectedPriceHigh =
-      ev.expectedPctHigh !== null ? round2(quote.price * (1 + ev.expectedPctHigh / 100)) : null;
+      band.high !== null ? round2(quote.price * (1 + band.high / 100)) : null;
+
+    const absScore = Math.max(35, Math.abs(ev.impactScore || 45));
+    const impactScore =
+      check.effectiveDirection === 'Positive'
+        ? absScore
+        : check.effectiveDirection === 'Negative'
+          ? -absScore
+          : 0;
 
     const scenarios = ev.scenarios
       ? ev.scenarios.map((sc) => ({
@@ -363,12 +356,17 @@ export function applyQuotesToEvents(
       dayChangePct: quote.changePct,
       rawNewsDirection,
       impactDirection: check.effectiveDirection,
+      impactScore,
+      expectedPctLow: band.low,
+      expectedPctHigh: band.high,
       priceConfirmation: check.priceConfirmation,
+      alignmentStatus: check.alignmentStatus,
+      directionOverridden: check.directionOverridden,
       confirmationNote: check.confirmationNote,
       pricedInStatus: check.pricedInOverride ?? ev.pricedInStatus,
       pricedInExplanation:
-        check.priceConfirmation === 'CONFLICT'
-          ? `${check.confirmationNote} Excluded from pure Positive/Negative rankings until live price aligns with the headline.`
+        check.alignmentStatus === 'OVERRIDDEN' || check.priceConfirmation === 'CONFLICT'
+          ? `${check.confirmationNote}`
           : ev.pricedInExplanation,
       quoteSource: quote.source,
       quoteProvider: quote.provider,

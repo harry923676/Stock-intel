@@ -667,6 +667,11 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
                           <div className={p.dayChangePct >= 0 ? 'text-[var(--si-pos)] text-[10px]' : 'text-[var(--si-neg)] text-[10px]'}>
                             {formatPct(p.dayChangePct, true)}
                           </div>
+                          {p.liveAlignmentStatus === 'COUNTER_PRICE' && (
+                            <div className="text-[9px] text-[var(--si-warn)] whitespace-nowrap">
+                              Counter-price
+                            </div>
+                          )}
                         </td>
                       )}
                       {dtCols.peaks && (
@@ -970,6 +975,11 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
                           <div className={p.dayChangePct >= 0 ? 'text-[var(--si-pos)] text-[10px]' : 'text-[var(--si-neg)] text-[10px]'}>
                             {formatPct(p.dayChangePct, true)}
                           </div>
+                          {p.liveAlignmentStatus === 'COUNTER_PRICE' && (
+                            <div className="text-[9px] text-[var(--si-warn)] whitespace-nowrap">
+                              Counter-price
+                            </div>
+                          )}
                         </td>
                       )}
                       {cupCols.rims && (

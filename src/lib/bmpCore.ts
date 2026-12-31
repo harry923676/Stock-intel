@@ -1649,11 +1649,10 @@ export function estimateBigMoveLikelihood(
       !input.hasTechnicalHistory ||
       trend === 'STRONG_UP' ||
       trend === 'UP' ||
-      hasVerifiedBullCat ||
       (trend === 'NEUTRAL' && tBull >= 6.0 && tBull >= tBear + 2.0);
-    const bullCloseOk = clp === null || clp === undefined || clp >= 50 || hasVerifiedBullCat;
-    const bullDayOk = move >= -0.5 || hasVerifiedBullCat;
-    const bullTechEdge = !input.hasTechnicalHistory || hasVerifiedBullCat || tBull >= tBear + 1.5;
+    const bullCloseOk = clp === null || clp === undefined || clp >= 50;
+    const bullDayOk = move > 0;
+    const bullTechEdge = !input.hasTechnicalHistory || tBull >= tBear + 1.5;
 
     if (bullExhaustionReason) {
       gateStatus = 'EXCLUDED_EXHAUSTED';
@@ -1664,7 +1663,7 @@ export function estimateBigMoveLikelihood(
       gateReason = !bullTrendOk
         ? `Counter-trend (${trend}): blocked from Bullish list.`
         : !bullDayOk
-        ? `Negative session (${move.toFixed(2)}%): blocked from Bullish list.`
+        ? `Non-positive session (${move.toFixed(2)}%): blocked from Bullish list.`
         : !bullCloseOk
         ? `Weak close (${clp?.toFixed(0)}% of range): blocked from Bullish list.`
         : `Technical conflict (Bull ${tBull}/10 vs Bear ${tBear}/10).`;
@@ -1683,11 +1682,10 @@ export function estimateBigMoveLikelihood(
       !input.hasTechnicalHistory ||
       trend === 'STRONG_DOWN' ||
       trend === 'DOWN' ||
-      hasVerifiedBearCat ||
       (trend === 'NEUTRAL' && tBear >= 6.0 && tBear >= tBull + 2.0);
-    const bearCloseOk = clp === null || clp === undefined || clp <= 50 || hasVerifiedBearCat;
-    const bearDayOk = move <= 0.5 || hasVerifiedBearCat;
-    const bearTechEdge = !input.hasTechnicalHistory || hasVerifiedBearCat || tBear >= tBull + 1.5;
+    const bearCloseOk = clp === null || clp === undefined || clp <= 50;
+    const bearDayOk = move < 0;
+    const bearTechEdge = !input.hasTechnicalHistory || tBear >= tBull + 1.5;
 
     if (bearExhaustionReason) {
       gateStatus = 'EXCLUDED_EXHAUSTED';
@@ -1698,7 +1696,7 @@ export function estimateBigMoveLikelihood(
       gateReason = !bearTrendOk
         ? `Counter-trend (${trend}): blocked from Bearish list.`
         : !bearDayOk
-        ? `Positive session (+${move.toFixed(2)}%): blocked from Bearish list.`
+        ? `Non-negative session (+${move.toFixed(2)}%): blocked from Bearish list.`
         : !bearCloseOk
         ? `Strong close (${clp?.toFixed(0)}% of range): blocked from Bearish list.`
         : `Technical conflict (Bear ${tBear}/10 vs Bull ${tBull}/10).`;

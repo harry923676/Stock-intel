@@ -1,5 +1,8 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
+import { parseNseFiiDiiResponse, type FiiDiiFlowData } from '../src/lib/fiiDiiParser.ts';
 import {
   buildStockHistoryFromYahoo,
   buildUnifiedMarketIndices,
@@ -422,4 +425,101 @@ marketRouter.get('/history/:symbol', async (req: Request, res: Response) => {
   } catch {
     res.status(502).json({ error: 'Unable to fetch historical OHLC data right now.' });
   }
+});
+
+// ---------------------------------------------------------------------------
+// Live Official NSE FII/FPI & DII Provisional Institutional Flows
+// ---------------------------------------------------------------------------
+const FII_DII_CACHE_DIR = path.resolve(process.cwd(), '.cache', 'market');
+const FII_DII_CACHE_FILE = path.join(FII_DII_CACHE_DIR, 'fii-dii.json');
+const FII_DII_TTL_MS = 10 * 60 * 1000;
+
+let fiiDiiMemCache: FiiDiiFlowData | null = null;
+let fiiDiiInflight: Promise<FiiDiiFlowData | null> | null = null;
+
+function readFiiDiiDisk(): FiiDiiFlowData | null {
+  try {
+    if (!fs.existsSync(FII_DII_CACHE_FILE)) return null;
+    const raw = JSON.parse(fs.readFileSync(FII_DII_CACHE_FILE, 'utf8')) as FiiDiiFlowData;
+    if (!raw || !raw.fii || !raw.dii || !raw.date) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+function writeFiiDiiDisk(data: FiiDiiFlowData): void {
+  try {
+    fs.mkdirSync(FII_DII_CACHE_DIR, { recursive: true });
+    fs.writeFileSync(FII_DII_CACHE_FILE, JSON.stringify(data), 'utf8');
+  } catch {
+    // Non-fatal
+  }
+}
+
+function isFiiDiiFresh(data: FiiDiiFlowData | null): boolean {
+  if (!data) return false;
+  const age = Date.now() - Date.parse(data.updatedAt);
+  return Number.isFinite(age) && age >= 0 && age < FII_DII_TTL_MS;
+}
+
+async function fetchLiveNseFiiDii(): Promise<FiiDiiFlowData | null> {
+  const resp = await fetch('https://www.nseindia.com/api/fiidiiTradeReact', {
+    headers: {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: 'application/json, text/plain, */*',
+      Referer: 'https://www.nseindia.com/reports/fii-dii',
+    },
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!resp.ok) return null;
+  const json = (await resp.json()) as unknown;
+  const parsed = parseNseFiiDiiResponse(json, new Date().toISOString());
+  if (parsed) {
+    fiiDiiMemCache = parsed;
+    writeFiiDiiDisk(parsed);
+  }
+  return parsed;
+}
+
+marketRouter.get('/fii-dii', async (req: Request, res: Response) => {
+  const force = req.query.refresh === '1';
+  if (!force) {
+    if (isFiiDiiFresh(fiiDiiMemCache)) {
+      res.json({ ...fiiDiiMemCache, cached: true, stale: false });
+      return;
+    }
+    const disk = readFiiDiiDisk();
+    if (isFiiDiiFresh(disk)) {
+      fiiDiiMemCache = disk;
+      res.json({ ...disk, cached: true, stale: false });
+      return;
+    }
+  }
+
+  try {
+    if (!fiiDiiInflight) {
+      fiiDiiInflight = fetchLiveNseFiiDii().finally(() => {
+        fiiDiiInflight = null;
+      });
+    }
+    const live = await fiiDiiInflight;
+    if (live) {
+      res.json({ ...live, cached: false, stale: false });
+      return;
+    }
+  } catch {
+    // Fall back only to last verified official NSE snapshot (never demo numbers)
+  }
+
+  const fallback = fiiDiiMemCache ?? readFiiDiiDisk();
+  if (fallback) {
+    res.json({ ...fallback, cached: true, stale: true });
+    return;
+  }
+
+  res.status(503).json({
+    error: 'Live NSE FII/DII data is temporarily unavailable.',
+  });
 });

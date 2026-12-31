@@ -89,6 +89,13 @@ export function detectNewCatalystAlerts(
 
   for (const ev of events) {
     if (!isQualifyingVerificationStatus(ev.verificationStatus)) continue;
+    // Never fire an alert for an unconfirmed / conflicting directional label
+    if (
+      ev.priceConfirmation !== undefined &&
+      ev.priceConfirmation !== 'CONFIRMED'
+    ) {
+      continue;
+    }
     const key = getCatalystAlertKey(ev);
     if (seenSet.has(key)) continue;
     seenSet.add(key);

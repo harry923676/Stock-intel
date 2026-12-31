@@ -12,6 +12,8 @@ export type VerificationStatus =
 export type ImpactDirection = 'Positive' | 'Negative' | 'Neutral' | 'Mixed';
 
 export type PriceConfirmationStatus = 'CONFIRMED' | 'AWAITING' | 'CONFLICT' | 'UNAVAILABLE';
+export type TrendState = 'Uptrend' | 'Downtrend' | 'Sideways' | 'Unavailable';
+export type DirectionAlignmentStatus = 'CONFIRMED' | 'OVERRIDDEN' | 'CONFLICT' | 'AWAITING' | 'UNAVAILABLE';
 
 export type AbsoluteSeverity =
   | 'Minimal'
@@ -328,7 +330,13 @@ export interface NewsIntelligenceEvent {
   impactDirection: ImpactDirection;
   rawNewsDirection?: ImpactDirection;
   priceConfirmation?: PriceConfirmationStatus;
+  alignmentStatus?: DirectionAlignmentStatus;
+  directionOverridden?: boolean;
+  trendState?: TrendState;
+  trendSlope5dPct?: number | null;
+  trendEma20?: number | null;
   confirmationNote?: string;
+  deepVerification?: DeepVerificationResult;
   isLiveCatalyst?: boolean;
   dataAvailabilityNote?: string;
   impactScore: number; // -100 to +100
@@ -466,4 +474,39 @@ export interface SectorHeatmapItem {
   verifiedEvents: number;
   leadingStock: string;
   tone: ImpactDirection;
+}
+
+export interface DeepVerificationFiling {
+  exchange: 'NSE' | 'BSE';
+  category: string;
+  summary: string;
+  filedAt: string;
+  attachmentUrl: string | null;
+}
+
+export interface DeepVerificationNewsSource {
+  title: string;
+  sourceName: string;
+  url: string;
+  publishedAt: string;
+}
+
+export interface DeepVerificationAiCitation {
+  title: string;
+  url: string;
+}
+
+export interface DeepVerificationResult {
+  key: string;
+  symbol: string;
+  checkedAt: string;
+  overallStatus: 'VERIFIED_STRONG' | 'VERIFIED_PARTIAL' | 'SINGLE_SOURCE' | 'CONTRADICTED';
+  officialFilingsCount: number;
+  independentNewsCount: number;
+  aiGroundedStatus: 'CONFIRMED' | 'MIXED' | 'CONTRADICTED' | 'UNAVAILABLE';
+  aiSummary: string;
+  contradictions: string[];
+  filings: DeepVerificationFiling[];
+  newsSources: DeepVerificationNewsSource[];
+  aiCitations: DeepVerificationAiCitation[];
 }

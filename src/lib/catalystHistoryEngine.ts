@@ -121,17 +121,24 @@ export function buildCatalystHistoryId(
 }
 
 /**
- * Strictly accepts ONLY live Price-Confirmed directional catalysts (`Positive` or `Negative`).
- * Excludes Conflicts, Neutral, Awaiting, Unavailable, missing quotes, or missing target ranges.
+ * Strictly accepts ONLY live Price + Trend-Confirmed directional catalysts (`Positive` or `Negative`)
+ * whose effective direction strictly matches the live exchange move sign and trend state.
  */
 export function isEligibleForHistory(event: NewsIntelligenceEvent): boolean {
   if (event.priceConfirmation !== 'CONFIRMED') return false;
-  const raw = event.rawNewsDirection ?? event.impactDirection;
-  if (raw !== 'Positive' && raw !== 'Negative') return false;
-  if (event.impactDirection !== raw) return false;
+  const dir = event.impactDirection;
+  if (dir !== 'Positive' && dir !== 'Negative') return false;
   if (!Number.isFinite(event.currentPrice) || event.currentPrice <= 0) return false;
+  if (Number.isFinite(event.dayChangePct)) {
+    if (dir === 'Positive' && event.dayChangePct <= 0) return false;
+    if (dir === 'Negative' && event.dayChangePct >= 0) return false;
+  }
+  if (dir === 'Positive' && event.trendState === 'Downtrend') return false;
+  if (dir === 'Negative' && event.trendState === 'Uptrend') return false;
   if (event.expectedPctLow === null || event.expectedPctHigh === null) return false;
   if (!Number.isFinite(event.expectedPctLow) || !Number.isFinite(event.expectedPctHigh)) return false;
+  if (dir === 'Positive' && event.expectedPctHigh <= 0) return false;
+  if (dir === 'Negative' && event.expectedPctLow >= 0) return false;
   if (event.expectedPctLow === 0 && event.expectedPctHigh === 0) return false;
   return true;
 }

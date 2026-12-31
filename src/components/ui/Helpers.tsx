@@ -148,12 +148,19 @@ export function DirectionLabel({ direction, compact = false }: { direction: Impa
 export function PriceConfirmationBadge({
   status,
   rawDirection,
+  alignmentStatus,
+  trendState,
   compact = false,
 }: {
   status?: PriceConfirmationStatus;
   rawDirection?: ImpactDirection;
+  alignmentStatus?: 'CONFIRMED' | 'OVERRIDDEN' | 'CONFLICT' | 'AWAITING' | 'UNAVAILABLE';
+  trendState?: 'Uptrend' | 'Downtrend' | 'Sideways' | 'Unavailable';
   compact?: boolean;
 }) {
+  const trendSuffix =
+    trendState && trendState !== 'Unavailable' && !compact ? ` · ${trendState}` : '';
+
   if (!status || status === 'UNAVAILABLE') {
     return (
       <span className="inline-flex items-center gap-1 text-[10px] font-mono text-[var(--e6-muted)] whitespace-nowrap">
@@ -162,11 +169,23 @@ export function PriceConfirmationBadge({
       </span>
     );
   }
+  if (status === 'CONFIRMED' && alignmentStatus === 'OVERRIDDEN') {
+    return (
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-[color-mix(in_srgb,var(--e6-accent)_14%,transparent)] text-[var(--e6-accent)] whitespace-nowrap">
+        <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <span>
+          {compact
+            ? 'Market Aligned'
+            : `Aligned to Market${trendSuffix}${rawDirection ? ` (News: ${rawDirection})` : ''}`}
+        </span>
+      </span>
+    );
+  }
   if (status === 'CONFIRMED') {
     return (
       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-[var(--si-pos-soft)] text-[var(--si-pos)] whitespace-nowrap">
         <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
-        <span>{compact ? 'Price Confirmed' : 'Price Confirmed'}</span>
+        <span>{compact ? 'Price Aligned' : `Price & Trend Aligned${trendSuffix}`}</span>
       </span>
     );
   }
@@ -176,8 +195,8 @@ export function PriceConfirmationBadge({
         <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
         <span>
           {compact
-            ? 'Priced-In / Conflict'
-            : `Priced-In / Conflict${rawDirection ? ` (News: ${rawDirection})` : ''}`}
+            ? 'Price vs Trend'
+            : `Price vs Trend Conflict${trendSuffix}`}
         </span>
       </span>
     );
@@ -185,7 +204,7 @@ export function PriceConfirmationBadge({
   return (
     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--e6-pocket)] text-[var(--e6-muted)] whitespace-nowrap">
       <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
-      <span>{compact ? 'Awaiting Move' : 'Awaiting Price Follow-Through'}</span>
+      <span>{compact ? 'Flat / Neutral' : `Awaiting Move${trendSuffix}`}</span>
     </span>
   );
 }

@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
 import { getScreenerCache } from './index.ts';
 import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
+import { resolveQuotesAndTrends } from './directionGateService.ts';
+import { evaluatePriceTrendAlignment } from '../src/lib/directionAlignment.ts';
 import { getFoCache } from './optionsRoutes.ts';
 import { fetchYahooChartRaw } from './marketRoutes.ts';
 import {
@@ -1582,7 +1584,7 @@ Never fabricate company names, dates, contract amounts, or URLs. If no verified 
     const rawEvents = Array.isArray(json?.events) ? json.events : [];
 
     const top1000 = await getTop1000Universe(false);
-    const events = rawEvents
+    const filteredEvents = rawEvents
       .slice(0, 25)
       .map((item, idx) => {
         const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
@@ -1606,10 +1608,37 @@ Never fabricate company names, dates, contract amounts, or URLs. If no verified 
       .filter((ev) => isSymbolInTop1000(ev.symbol, top1000))
       .slice(0, 15);
 
+    // Enforce server-side live price + trend alignment on every Event Radar item
+    const qtMap = await resolveQuotesAndTrends(
+      filteredEvents.map((e) => e.symbol),
+      { preferLiveQuote: true }
+    );
+    const events = filteredEvents.map((ev) => {
+      const qt = qtMap.get(ev.symbol);
+      const check = evaluatePriceTrendAlignment({
+        rawDirection: ev.direction,
+        dayChangePct: qt?.hasQuote ? qt.dayChangePct : 0,
+        hasQuote: Boolean(qt && qt.hasQuote && qt.price > 0),
+        trendState: qt?.trend.trendState ?? 'Unavailable',
+        trendSlope5dPct: qt?.trend.slope5dPct ?? null,
+        thresholdPct: 0.25,
+      });
+      return {
+        ...ev,
+        rawDirection: ev.direction,
+        direction: check.effectiveDirection,
+        dayChangePct: qt?.hasQuote ? qt.dayChangePct : null,
+        trendState: qt?.trend.trendState ?? 'Unavailable',
+        materialityNote: check.directionOverridden
+          ? `${check.confirmationNote} ${ev.materialityNote}`.slice(0, 400)
+          : ev.materialityNote,
+      };
+    });
+
     res.json({
       events,
       sources,
-      note: typeof json?.note === 'string' ? json.note : 'Grounded search completed via Gemini + Google Search (Top 1000 NSE only).',
+      note: typeof json?.note === 'string' ? json.note : 'Grounded search completed via Gemini + Google Search (Top 1000 NSE · price & trend aligned).',
       checkedAt: new Date().toISOString(),
     });
   } catch (err) {

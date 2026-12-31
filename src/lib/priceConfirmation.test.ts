@@ -100,29 +100,31 @@ test('Price confirmation confirms aligned Positive and Negative moves', () => {
   assert.equal(neg.effectiveDirection, 'Negative');
 });
 
-test('Price confirmation flags CONFLICT when Positive news falls or Negative news rallies', () => {
+test('Price confirmation aligns contradicting headlines strictly to live price', () => {
   const sellTheNews = evaluatePriceConfirmation('Positive', -1.45, true);
-  assert.equal(sellTheNews.priceConfirmation, 'CONFLICT');
-  assert.equal(sellTheNews.effectiveDirection, 'Mixed');
+  assert.equal(sellTheNews.priceConfirmation, 'CONFIRMED');
+  assert.equal(sellTheNews.alignmentStatus, 'OVERRIDDEN');
+  assert.equal(sellTheNews.effectiveDirection, 'Negative');
   assert.equal(sellTheNews.pricedInOverride, 'Possibly fully priced in');
 
   const shortCover = evaluatePriceConfirmation('Negative', 2.3, true);
-  assert.equal(shortCover.priceConfirmation, 'CONFLICT');
-  assert.equal(shortCover.effectiveDirection, 'Mixed');
+  assert.equal(shortCover.priceConfirmation, 'CONFIRMED');
+  assert.equal(shortCover.alignmentStatus, 'OVERRIDDEN');
+  assert.equal(shortCover.effectiveDirection, 'Positive');
   assert.equal(shortCover.pricedInOverride, 'Possible market overreaction');
 });
 
-test('Price confirmation marks flat moves as AWAITING and missing quotes as UNAVAILABLE', () => {
+test('Price confirmation holds flat moves and missing quotes strictly at Neutral', () => {
   const flat = evaluatePriceConfirmation('Positive', 0.1, true);
   assert.equal(flat.priceConfirmation, 'AWAITING');
-  assert.equal(flat.effectiveDirection, 'Positive');
+  assert.equal(flat.effectiveDirection, 'Neutral');
 
   const noQuote = evaluatePriceConfirmation('Negative', 0, false);
   assert.equal(noQuote.priceConfirmation, 'UNAVAILABLE');
-  assert.equal(noQuote.effectiveDirection, 'Negative');
+  assert.equal(noQuote.effectiveDirection, 'Neutral');
 });
 
-test('applyQuotesToEvents dynamically downgrades conflicting stocks out of Positive/Negative without mutating raw direction', () => {
+test('applyQuotesToEvents aligns conflicting stocks strictly to live price without mutating raw direction', () => {
   const events = [makeEvent('POS_DOWN', 'Positive'), makeEvent('NEG_UP', 'Negative'), makeEvent('POS_UP', 'Positive')];
   const out = applyQuotesToEvents(events, {
     POS_DOWN: { symbol: 'POS_DOWN', resolvedSymbol: 'POS_DOWN', price: 98, changePct: -2.0, source: 'market' },
@@ -131,12 +133,14 @@ test('applyQuotesToEvents dynamically downgrades conflicting stocks out of Posit
   });
 
   assert.equal(out[0].rawNewsDirection, 'Positive');
-  assert.equal(out[0].impactDirection, 'Mixed');
-  assert.equal(out[0].priceConfirmation, 'CONFLICT');
+  assert.equal(out[0].impactDirection, 'Negative');
+  assert.equal(out[0].priceConfirmation, 'CONFIRMED');
+  assert.equal(out[0].alignmentStatus, 'OVERRIDDEN');
 
   assert.equal(out[1].rawNewsDirection, 'Negative');
-  assert.equal(out[1].impactDirection, 'Mixed');
-  assert.equal(out[1].priceConfirmation, 'CONFLICT');
+  assert.equal(out[1].impactDirection, 'Positive');
+  assert.equal(out[1].priceConfirmation, 'CONFIRMED');
+  assert.equal(out[1].alignmentStatus, 'OVERRIDDEN');
 
   assert.equal(out[2].rawNewsDirection, 'Positive');
   assert.equal(out[2].impactDirection, 'Positive');

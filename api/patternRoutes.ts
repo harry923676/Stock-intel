@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
 import { getScreenerCache } from './index.ts';
 import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
+import { evaluatePatternLiveAlignment } from '../src/lib/directionAlignment.ts';
 import {
   fetchNifty500Constituents,
   getAdjustedHistoricalCandles,
@@ -118,11 +119,40 @@ patternRouter.get('/latest', async (_req: Request, res: Response) => {
       ),
     };
 
-    const top1000 = await getTop1000Universe(false);
+    const [top1000, scrCache] = await Promise.all([
+      getTop1000Universe(false),
+      getScreenerCache(false).catch(() => null),
+    ]);
     const filteredAlerts = alerts.filter((a) => isSymbolInTop1000(a.symbol, top1000));
 
     if (cached) {
-      const filteredPatterns = cached.patterns.filter((p) => isSymbolInTop1000(p.symbol, top1000));
+      const filteredPatterns = cached.patterns
+        .filter((p) => isSymbolInTop1000(p.symbol, top1000))
+        .map((p) => {
+          const scr = scrCache?.byKey.get(p.symbol.toUpperCase());
+          const latestPrice = scr && scr.close > 0 ? scr.close : p.latestPrice;
+          const dayChangePct = scr && scr.close > 0 ? scr.changePct : p.dayChangePct;
+          const liveTrendState: 'Uptrend' | 'Downtrend' | 'Sideways' | 'Unavailable' =
+            p.latestPrice > 0 && p.indicators?.sma50
+              ? latestPrice >= p.indicators.sma50
+                ? 'Uptrend'
+                : 'Downtrend'
+              : 'Unavailable';
+          const align = evaluatePatternLiveAlignment(
+            p.bias,
+            dayChangePct,
+            latestPrice > 0,
+            liveTrendState
+          );
+          return {
+            ...p,
+            latestPrice,
+            dayChangePct,
+            liveTrendState,
+            liveAlignmentStatus: align.status,
+            liveAlignmentNote: align.note,
+          };
+        });
       res.json({
         ready: true,
         summary: cached.summary,

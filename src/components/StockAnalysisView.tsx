@@ -36,6 +36,7 @@ import type { NewsIntelligenceEvent, StockHistoryData, TimeZoneCode } from '../t
 import { ImpactMeter } from './ImpactMeter';
 import { PriceChart } from './PriceChart';
 import { DirectionLabel, NewsTimestamp, PriceConfirmationBadge, VerificationLabel } from './ui/Helpers';
+import { DeepVerificationPanel } from './ui/DeepVerificationPanel';
 
 type AnalysisTab =
   | 'overview'
@@ -343,6 +344,8 @@ export function StockAnalysisView({
               <PriceConfirmationBadge
                 status={event.priceConfirmation}
                 rawDirection={event.rawNewsDirection}
+                alignmentStatus={event.alignmentStatus}
+                trendState={event.trendState}
               />
               <span className="text-[var(--e6-ink)] font-medium">
                 {event.confirmationNote}
@@ -355,6 +358,9 @@ export function StockAnalysisView({
             )}
           </div>
         )}
+
+        {/* Extensive 3-Layer Source & Filing Audit */}
+        <DeepVerificationPanel event={event} />
 
         {/* Strict Prediction Gate Banner */}
         {!gate.allowed && (

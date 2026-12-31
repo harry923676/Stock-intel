@@ -4,6 +4,16 @@ import express, { type Request, type Response } from 'express';
 import { getScreenerCache } from './index.ts';
 import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
 import { fetchYahooChartRaw } from './marketRoutes.ts';
+import { resolveQuotesAndTrends } from './directionGateService.ts';
+import {
+  getCachedDeepVerification,
+  runDeepVerificationForPick,
+  scheduleAutoDeepVerification,
+} from './deepVerifyService.ts';
+import {
+  alignExpectedPctBand,
+  evaluatePriceTrendAlignment,
+} from '../src/lib/directionAlignment.ts';
 import {
   buildCatalystHistoryRecord,
   computeCatalystHistoryStats,
@@ -615,17 +625,107 @@ async function discoverLiveCatalysts(): Promise<CachedLiveCatalysts> {
     })
     .slice(0, 18);
 
+  const alignedEvents = await applyServerDirectionAlignment(events);
+
   const payload: CachedLiveCatalysts = {
     updatedAt: nowIso,
-    events,
+    events: alignedEvents,
     sources: citations,
     feedSource: 'live-rss',
   };
-  if (events.length > 0) {
+  if (alignedEvents.length > 0) {
     memoryCache = payload;
     writeDiskCache(payload);
   }
   return payload;
+}
+
+async function applyServerDirectionAlignment(
+  rawEvents: NewsIntelligenceEvent[]
+): Promise<NewsIntelligenceEvent[]> {
+  if (rawEvents.length === 0) return [];
+  const qtMap = await resolveQuotesAndTrends(
+    rawEvents.map((e) => e.symbol),
+    { preferLiveQuote: true }
+  );
+
+  const aligned = rawEvents.map((ev) => {
+    const sym = ev.symbol.toUpperCase();
+    const rawDir: ImpactDirection = ev.rawNewsDirection ?? ev.impactDirection;
+    const qt = qtMap.get(sym);
+    const hasQuote = Boolean(qt && qt.hasQuote && qt.price > 0);
+    const check = evaluatePriceTrendAlignment({
+      rawDirection: rawDir,
+      dayChangePct: hasQuote ? qt!.dayChangePct : 0,
+      hasQuote,
+      trendState: qt?.trend.trendState ?? 'Unavailable',
+      trendSlope5dPct: qt?.trend.slope5dPct ?? null,
+      thresholdPct: 0.25,
+    });
+
+    const isTier1 = ev.verificationStatus === 'Officially confirmed';
+    const band = alignExpectedPctBand(check.effectiveDirection, 1.0, isTier1 ? 4.5 : 3.0);
+    const price = hasQuote ? qt!.price : 0;
+    const expectedPriceLow =
+      price > 0 && band.low !== null ? Math.round(price * (1 + band.low / 100) * 100) / 100 : null;
+    const expectedPriceHigh =
+      price > 0 && band.high !== null ? Math.round(price * (1 + band.high / 100) * 100) / 100 : null;
+    const baseScore = isTier1 ? 62 : ev.verificationStatus === 'Independently verified' ? 52 : 38;
+    const impactScore =
+      check.effectiveDirection === 'Positive'
+        ? baseScore
+        : check.effectiveDirection === 'Negative'
+          ? -baseScore
+          : 0;
+
+    return {
+      ...ev,
+      currentPrice: price,
+      dayChangePct: hasQuote ? qt!.dayChangePct : 0,
+      quoteSource: hasQuote ? qt!.quoteSource : 'none',
+      quoteProvider: hasQuote ? qt!.quoteProvider : undefined,
+      quoteDate: hasQuote ? qt!.tradeDate : undefined,
+      quoteExchange: hasQuote ? qt!.quoteExchange : undefined,
+      quotePrevClose: hasQuote ? qt!.prevClose : undefined,
+      quoteOpen: hasQuote ? qt!.open : undefined,
+      quoteHigh: hasQuote ? qt!.high : undefined,
+      quoteLow: hasQuote ? qt!.low : undefined,
+      rawNewsDirection: rawDir,
+      impactDirection: check.effectiveDirection,
+      impactScore,
+      expectedPctLow: band.low,
+      expectedPctHigh: band.high,
+      expectedPriceLow,
+      expectedPriceHigh,
+      priceConfirmation: check.priceConfirmation,
+      alignmentStatus: check.alignmentStatus,
+      directionOverridden: check.directionOverridden,
+      trendState: qt?.trend.trendState ?? 'Unavailable',
+      trendSlope5dPct: qt?.trend.slope5dPct ?? null,
+      trendEma20: qt?.trend.ema20 ?? null,
+      confirmationNote: check.confirmationNote,
+      pricedInStatus: check.pricedInOverride ?? ev.pricedInStatus,
+      pricedInExplanation: check.confirmationNote,
+      technicalOutlook:
+        qt?.trend.trendState === 'Uptrend'
+          ? 'Bullish'
+          : qt?.trend.trendState === 'Downtrend'
+            ? 'Bearish'
+            : 'Neutral',
+      deepVerification: getCachedDeepVerification(ev),
+    } as NewsIntelligenceEvent;
+  });
+
+  // Trigger bounded background 3-layer verification for confirmed Top 1,000 picks
+  scheduleAutoDeepVerification(aligned);
+
+  // Sort strictly confirmed & aligned directional catalysts first, then newest
+  return aligned.sort((a, b) => {
+    const aConf = a.priceConfirmation === 'CONFIRMED' ? 2 : a.priceConfirmation === 'CONFLICT' ? 1 : 0;
+    const bConf = b.priceConfirmation === 'CONFIRMED' ? 2 : b.priceConfirmation === 'CONFLICT' ? 1 : 0;
+    if (bConf !== aConf) return bConf - aConf;
+    return Date.parse(b.publishedAt) - Date.parse(a.publishedAt);
+  });
 }
 
 export const newsRouter = express.Router();
@@ -638,9 +738,10 @@ newsRouter.get('/live-catalysts', async (req: Request, res: Response) => {
 
   if (!forceRefresh) {
     if (isFresh(memoryCache)) {
+      const aligned = await applyServerDirectionAlignment(filterToTop1000(memoryCache!.events));
       res.json({
         ...memoryCache,
-        events: filterToTop1000(memoryCache!.events),
+        events: aligned,
         cached: true,
         universeLimit: universe?.totalCount ?? 1000,
       });
@@ -648,10 +749,11 @@ newsRouter.get('/live-catalysts', async (req: Request, res: Response) => {
     }
     const disk = readDiskCache();
     if (isFresh(disk)) {
-      memoryCache = disk;
+      const aligned = await applyServerDirectionAlignment(filterToTop1000(disk!.events));
+      memoryCache = { ...disk!, events: aligned };
       res.json({
-        ...disk,
-        events: filterToTop1000(disk!.events),
+        ...memoryCache,
+        events: aligned,
         cached: true,
         universeLimit: universe?.totalCount ?? 1000,
       });
@@ -675,9 +777,10 @@ newsRouter.get('/live-catalysts', async (req: Request, res: Response) => {
   } catch (err) {
     const stale = memoryCache ?? readDiskCache();
     if (stale && stale.events.length > 0) {
+      const aligned = await applyServerDirectionAlignment(filterToTop1000(stale.events));
       res.json({
         ...stale,
-        events: filterToTop1000(stale.events),
+        events: aligned,
         cached: true,
         stale: true,
         error: err instanceof Error ? err.message : 'Live refresh failed.',
@@ -830,9 +933,14 @@ newsRouter.post('/history/record', async (req: Request, res: Response) => {
   const nowIso = new Date().toISOString();
   const addedRecords: CatalystHistoryRecord[] = [];
 
-  for (const rawEv of body.events.slice(0, 60)) {
-    if (!rawEv || typeof rawEv !== 'object') continue;
-    const candidate = buildCatalystHistoryRecord(rawEv as NewsIntelligenceEvent, nowIso, 3);
+  // Always re-verify incoming events against live server quote + trend before saving
+  const rawObjects = body.events
+    .slice(0, 60)
+    .filter((ev): ev is NewsIntelligenceEvent => Boolean(ev && typeof ev === 'object' && 'symbol' in ev));
+  const verifiedIncoming = await applyServerDirectionAlignment(rawObjects);
+
+  for (const ev of verifiedIncoming) {
+    const candidate = buildCatalystHistoryRecord(ev, nowIso, 3);
     if (!candidate) continue;
     // STRICT: hard-exclude any stock outside the Top 1000 Nifty / NSE universe
     if (!isSymbolInTop1000(candidate.symbol, universe)) continue;
@@ -925,6 +1033,75 @@ newsRouter.post('/history/verify', async (_req: Request, res: Response) => {
   } catch (err) {
     res.status(502).json({
       error: err instanceof Error ? err.message : 'Unable to verify catalyst outcomes.',
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Extensive 3-Layer Verification Endpoint (RSS + Official NSE Filings + AI)
+// ---------------------------------------------------------------------------
+newsRouter.post('/deep-verify', async (req: Request, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as {
+      symbol?: string;
+      companyName?: string;
+      headline?: string;
+      publishedAt?: string;
+      force?: boolean;
+      events?: Array<{ symbol?: string; companyName?: string; headline?: string; publishedAt?: string }>;
+    };
+
+    const universe = await getTop1000Universe(false);
+
+    if (Array.isArray(body.events)) {
+      const targets = body.events
+        .filter((e) => e && typeof e.symbol === 'string' && typeof e.headline === 'string')
+        .filter((e) => isSymbolInTop1000(String(e.symbol), universe))
+        .slice(0, 6);
+
+      const results = await Promise.all(
+        targets.map((e) =>
+          runDeepVerificationForPick(
+            {
+              symbol: String(e.symbol).toUpperCase(),
+              companyName: String(e.companyName || e.symbol),
+              headline: String(e.headline),
+              publishedAt: String(e.publishedAt || new Date().toISOString()),
+            },
+            { force: Boolean(body.force) }
+          )
+        )
+      );
+      res.json({ count: results.length, results });
+      return;
+    }
+
+    const symbol = String(body.symbol ?? '').trim().toUpperCase();
+    const headline = String(body.headline ?? '').trim();
+    if (!symbol || !headline) {
+      res.status(400).json({ error: 'Provide symbol and headline to run deep verification.' });
+      return;
+    }
+    if (!isSymbolInTop1000(symbol, universe)) {
+      res.status(400).json({
+        error: `${symbol} is outside the Top 1000 Nifty / NSE universe.`,
+      });
+      return;
+    }
+
+    const result = await runDeepVerificationForPick(
+      {
+        symbol,
+        companyName: String(body.companyName || symbol),
+        headline,
+        publishedAt: String(body.publishedAt || new Date().toISOString()),
+      },
+      { force: Boolean(body.force) }
+    );
+    res.json({ result });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Deep source verification failed.',
     });
   }
 });

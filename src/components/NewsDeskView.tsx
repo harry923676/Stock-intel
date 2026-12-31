@@ -21,6 +21,7 @@ import {
 import { formatQuoteBadge } from '../lib/quoteResolver';
 import type { NewsIntelligenceEvent, TimeZoneCode } from '../types/market';
 import { DirectionLabel, NewsTimestamp, PriceConfirmationBadge, SafeMarkdown, VerificationLabel } from './ui/Helpers';
+import { DeepVerifyCompactLine } from './ui/DeepVerificationPanel';
 
 interface NewsDeskViewProps {
   events: NewsIntelligenceEvent[];
@@ -407,7 +408,19 @@ export function NewsDeskView({
                       <span className="block text-[11px] text-[var(--e6-muted)]">Impact</span>
                       <DirectionLabel direction={ev.impactDirection} />
                       <div className="mt-0.5">
-                        <PriceConfirmationBadge status={ev.priceConfirmation} rawDirection={ev.rawNewsDirection} compact />
+                        <PriceConfirmationBadge
+                          status={ev.priceConfirmation}
+                          rawDirection={ev.rawNewsDirection}
+                          alignmentStatus={ev.alignmentStatus}
+                          trendState={ev.trendState}
+                          compact
+                        />
+                        <div className="mt-0.5">
+                          <DeepVerifyCompactLine
+                            result={ev.deepVerification}
+                            priceConfirmed={ev.priceConfirmation === 'CONFIRMED'}
+                          />
+                        </div>
                       </div>
                     </div>
                     <div>
@@ -524,8 +537,19 @@ export function NewsDeskView({
                         <td className="py-3 px-3 whitespace-nowrap">
                           <DirectionLabel direction={ev.impactDirection} compact />
                           <div className="mt-0.5">
-                            <PriceConfirmationBadge status={ev.priceConfirmation} rawDirection={ev.rawNewsDirection} compact />
+                            <PriceConfirmationBadge
+                              status={ev.priceConfirmation}
+                              rawDirection={ev.rawNewsDirection}
+                              alignmentStatus={ev.alignmentStatus}
+                              trendState={ev.trendState}
+                              compact
+                            />
                           </div>
+                          {ev.priceConfirmation === 'CONFIRMED' && (
+                            <div className="mt-0.5">
+                              <DeepVerifyCompactLine result={ev.deepVerification} priceConfirmed />
+                            </div>
+                          )}
                           <div className="font-mono text-[10px] tabular-nums text-[var(--e6-muted)] mt-0.5">
                             {severity} ({ev.impactScore > 0 ? `+${ev.impactScore}` : ev.impactScore})
                           </div>

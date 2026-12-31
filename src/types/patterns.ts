@@ -447,6 +447,9 @@ export interface DetectedPatternRecord {
   patternFamily: PatternFamily;
   patternLabel: PatternLabel;
   bias: PatternBias;
+  liveAlignmentStatus?: 'ALIGNED' | 'COUNTER_PRICE' | 'FLAT' | 'UNAVAILABLE';
+  liveAlignmentNote?: string;
+  liveTrendState?: 'Uptrend' | 'Downtrend' | 'Sideways' | 'Unavailable';
   stage: DoubleTopStage | CupStage;
   verificationStatus: VerificationStatusClass;
   candleVerified: boolean;

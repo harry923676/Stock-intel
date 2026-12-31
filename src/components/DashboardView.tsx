@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -45,6 +46,8 @@ import type {
   TimeZoneCode,
 } from '../types/market';
 import { ImpactMeter } from './ImpactMeter';
+import type { FiiDiiFlowData } from '../lib/fiiDiiParser';
+import { DeepVerifyCompactLine } from './ui/DeepVerificationPanel';
 import {
   ComplianceBanner,
   DirectionLabel,
@@ -98,12 +101,36 @@ export function DashboardView({
   onAskAboutStock,
   onNavigate,
 }: DashboardViewProps) {
+  const [fiiDii, setFiiDii] = useState<FiiDiiFlowData | null>(null);
+  const [fiiDiiLoading, setFiiDiiLoading] = useState(false);
+  const [fiiDiiError, setFiiDiiError] = useState<string | null>(null);
+
+  const loadFiiDii = useCallback(async (force = false) => {
+    setFiiDiiLoading(true);
+    setFiiDiiError(null);
+    try {
+      const resp = await fetch(`/api/market/fii-dii${force ? '?refresh=1' : ''}`);
+      const json = (await resp.json().catch(() => ({}))) as FiiDiiFlowData & { error?: string };
+      if (!resp.ok || !json.fii || !json.dii) {
+        throw new Error(json.error || 'Live NSE FII/DII unavailable');
+      }
+      setFiiDii(json);
+    } catch (err) {
+      setFiiDiiError(err instanceof Error ? err.message : 'Live NSE FII/DII unavailable');
+    } finally {
+      setFiiDiiLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFiiDii(false);
+  }, [loadFiiDii]);
+
   const perf = calculatePerformanceMetrics(ledger);
-  // STRICT: Only show live price-confirmed catalysts in Top Benefited / Top Affected
+  // STRICT: Only show live price + trend-aligned confirmed picks in Top Benefited / Top Affected
   const benefited = events
     .filter(
       (e) =>
-        (e.rawNewsDirection ?? e.impactDirection) === 'Positive' &&
         e.impactDirection === 'Positive' &&
         e.priceConfirmation === 'CONFIRMED' &&
         e.expectedPctHigh !== null
@@ -113,7 +140,6 @@ export function DashboardView({
   const affected = events
     .filter(
       (e) =>
-        (e.rawNewsDirection ?? e.impactDirection) === 'Negative' &&
         e.impactDirection === 'Negative' &&
         e.priceConfirmation === 'CONFIRMED' &&
         e.expectedPctLow !== null
@@ -287,24 +313,65 @@ export function DashboardView({
         </div>
 
         <div className="e6-card p-4 sm:p-5">
-          <div className="flex items-center justify-between text-xs text-[var(--e6-muted)] mb-2">
-            <span>Institutional Flows</span>
-            <span>Illustrative (Cr)</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-[var(--e6-muted)] mb-2">
+            <span>Institutional Flows (Cr)</span>
+            <button
+              type="button"
+              onClick={() => void loadFiiDii(true)}
+              disabled={fiiDiiLoading}
+              aria-label="Refresh live NSE FII/DII data"
+              className="inline-flex items-center gap-1 font-mono text-[10px] hover:text-[var(--e6-accent)] cursor-pointer disabled:opacity-50"
+            >
+              <span>{fiiDii ? `NSE · ${fiiDii.date}` : fiiDiiLoading ? 'Loading…' : 'Retry'}</span>
+              <RefreshCw className={`w-3 h-3 ${fiiDiiLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            </button>
           </div>
-          <div className="space-y-1.5 font-mono tabular-nums">
-            <div className="flex items-center justify-between text-sm">
-              <span className="font-sans text-xs text-[var(--e6-ink-2)]">FII Net</span>
-              <span className="font-semibold text-[var(--si-pos)]">
-                +₹{DEMO_MARKET_BREADTH.fiiNetCr.toLocaleString('en-IN')}
-              </span>
+          {fiiDii ? (
+            <div className="space-y-1.5 font-mono tabular-nums text-[11px]">
+              <div className="grid grid-cols-[1.1fr_1fr_1fr_1.1fr] text-[10px] text-[var(--e6-muted)] pb-0.5 border-b border-[color-mix(in_srgb,var(--e6-ink)_8%,transparent)]">
+                <span className="font-sans">Desk</span>
+                <span className="text-right">Buy</span>
+                <span className="text-right">Sell</span>
+                <span className="text-right">Net</span>
+              </div>
+              {[fiiDii.fii, fiiDii.dii].map((row) => (
+                <div key={row.category} className="grid grid-cols-[1.1fr_1fr_1fr_1.1fr] items-center">
+                  <span className="font-sans text-xs text-[var(--e6-ink-2)] font-medium">
+                    {row.category === 'FII/FPI' ? 'FII/FPI' : 'DII'}
+                  </span>
+                  <span className="text-right text-[var(--e6-muted)]">
+                    ₹{Math.round(row.buyCr).toLocaleString('en-IN')}
+                  </span>
+                  <span className="text-right text-[var(--e6-muted)]">
+                    ₹{Math.round(row.sellCr).toLocaleString('en-IN')}
+                  </span>
+                  <span
+                    className={`text-right font-semibold ${
+                      row.netCr >= 0 ? 'text-[var(--si-pos)]' : 'text-[var(--si-neg)]'
+                    }`}
+                  >
+                    {row.netCr >= 0 ? '+' : '−'}₹{Math.abs(row.netCr).toLocaleString('en-IN', { maximumFractionDigits: 1 })}
+                  </span>
+                </div>
+              ))}
+              <div className="flex items-center justify-between pt-1 border-t border-[color-mix(in_srgb,var(--e6-ink)_8%,transparent)] text-[11px]">
+                <span className="font-sans text-[var(--e6-muted)]">
+                  Combined{fiiDii.stale ? ' (Last official)' : ''}
+                </span>
+                <span
+                  className={`font-semibold ${
+                    fiiDii.combinedNetCr >= 0 ? 'text-[var(--si-pos)]' : 'text-[var(--si-neg)]'
+                  }`}
+                >
+                  {fiiDii.combinedNetCr >= 0 ? '+' : '−'}₹{Math.abs(fiiDii.combinedNetCr).toLocaleString('en-IN', { maximumFractionDigits: 1 })}
+                </span>
+              </div>
             </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="font-sans text-xs text-[var(--e6-ink-2)]">DII Net</span>
-              <span className="font-semibold text-[var(--si-pos)]">
-                +₹{DEMO_MARKET_BREADTH.diiNetCr.toLocaleString('en-IN')}
-              </span>
+          ) : (
+            <div className="py-2 text-xs text-[var(--e6-muted)]">
+              {fiiDiiLoading ? 'Fetching official NSE FII/DII…' : fiiDiiError || 'Live NSE FII/DII unavailable.'}
             </div>
-          </div>
+          )}
         </div>
 
         <button
@@ -434,6 +501,8 @@ export function DashboardView({
                         <PriceConfirmationBadge
                           status={ev.priceConfirmation}
                           rawDirection={ev.rawNewsDirection}
+                          alignmentStatus={ev.alignmentStatus}
+                          trendState={ev.trendState}
                           compact
                         />
                         <VerificationLabel status={ev.verificationStatus} />
@@ -444,8 +513,8 @@ export function DashboardView({
                       {ev.headline}
                     </h3>
 
-                    {ev.priceConfirmation === 'CONFLICT' && ev.confirmationNote && (
-                      <p className="mt-1.5 text-[11px] font-mono text-[var(--si-warn)]">
+                    {(ev.priceConfirmation === 'CONFLICT' || ev.alignmentStatus === 'OVERRIDDEN') && ev.confirmationNote && (
+                      <p className={`mt-1.5 text-[11px] font-mono ${ev.priceConfirmation === 'CONFLICT' ? 'text-[var(--si-warn)]' : 'text-[var(--e6-muted)]'}`}>
                         {ev.confirmationNote}
                       </p>
                     )}
@@ -472,6 +541,11 @@ export function DashboardView({
                         <span className="text-[var(--e6-ink-2)] leading-tight block">{ev.pricedInStatus}</span>
                       </div>
                     </div>
+                    {ev.priceConfirmation === 'CONFIRMED' && (
+                      <div className="mt-2 pt-2 border-t border-[color-mix(in_srgb,var(--e6-ink)_6%,transparent)]">
+                        <DeepVerifyCompactLine result={ev.deepVerification} priceConfirmed />
+                      </div>
+                    )}
                   </button>
                 );
               })
