@@ -374,6 +374,92 @@ service cloud.firestore {
         && data.payloadJson.size() <= 16000;
     }
 
+    function isValidPatternPreset(data, userId, presetId) {
+      return data.keys().hasAll(['ownerId', 'id', 'name', 'payloadJson', 'savedAt'])
+        && data.keys().hasOnly(['ownerId', 'id', 'name', 'payloadJson', 'savedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.id is string
+        && data.id == presetId
+        && isValidId(data.id)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.payloadJson is string
+        && data.payloadJson.size() >= 2
+        && data.payloadJson.size() <= 24000
+        && data.savedAt is string
+        && data.savedAt.size() >= 1
+        && data.savedAt.size() <= 40;
+    }
+
+    function isValidPatternAlert(data, userId, alertId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'fingerprint',
+          'symbol',
+          'read',
+          'dismissed',
+          'triggeredAt',
+          'payloadJson'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'fingerprint',
+          'symbol',
+          'read',
+          'dismissed',
+          'triggeredAt',
+          'payloadJson'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.id is string
+        && data.id == alertId
+        && isValidId(data.id)
+        && data.fingerprint is string
+        && data.fingerprint.size() >= 1
+        && data.fingerprint.size() <= 160
+        && data.symbol is string
+        && data.symbol.size() >= 1
+        && data.symbol.size() <= 32
+        && data.read is bool
+        && data.dismissed is bool
+        && data.triggeredAt is string
+        && data.triggeredAt.size() >= 1
+        && data.triggeredAt.size() <= 40
+        && data.payloadJson is string
+        && data.payloadJson.size() >= 2
+        && data.payloadJson.size() <= 16000;
+    }
+
+    function isValidPatternBacktest(data, userId, backtestId) {
+      return data.keys().hasAll(['ownerId', 'id', 'runAt', 'totalOccurrences', 'payloadJson'])
+        && data.keys().hasOnly(['ownerId', 'id', 'runAt', 'totalOccurrences', 'payloadJson'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.id is string
+        && data.id == backtestId
+        && isValidId(data.id)
+        && data.runAt is string
+        && data.runAt.size() >= 1
+        && data.runAt.size() <= 40
+        && data.totalOccurrences is number
+        && data.totalOccurrences >= 0
+        && data.totalOccurrences <= 1000000
+        && data.payloadJson is string
+        && data.payloadJson.size() >= 2
+        && data.payloadJson.size() <= 120000;
+    }
+
     // /users/{userId} — PII-isolated profile (owner only)
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -486,7 +572,7 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(ruleId);
       }
 
-      // /users/{userId}/brokerSecrets/{docId} — encrypted credentials envelope (single-doc owner only)
+      // /users/{userId}/brokerSecrets/{docId}
       match /brokerSecrets/{docId} {
         allow get: if isOwner(userId) && isValidId(userId) && docId == 'angelone';
         allow list: if false;
@@ -526,7 +612,7 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(presetId);
       }
 
-      // /users/{userId}/bmpPredictions/{predictionId} — strictly immutable
+      // /users/{userId}/bmpPredictions/{predictionId}
       match /bmpPredictions/{predictionId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(predictionId);
         allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
@@ -579,6 +665,73 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'dismissed']);
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(alertId);
+      }
+
+      // /users/{userId}/patternPresets/{presetId}
+      match /patternPresets/{presetId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(presetId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(presetId)
+          && isValidPatternPreset(incoming(), userId, presetId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(presetId)
+          && isValidPatternPreset(incoming(), userId, presetId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'payloadJson', 'savedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(presetId);
+      }
+
+      // /users/{userId}/patternAlerts/{alertId}
+      match /patternAlerts/{alertId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(alertId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(alertId)
+          && isValidPatternAlert(incoming(), userId, alertId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(alertId)
+          && isValidPatternAlert(incoming(), userId, alertId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().fingerprint == existing().fingerprint
+          && incoming().symbol == existing().symbol
+          && incoming().triggeredAt == existing().triggeredAt
+          && incoming().payloadJson == existing().payloadJson
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'dismissed']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(alertId);
+      }
+
+      // /users/{userId}/patternBacktests/{backtestId}
+      match /patternBacktests/{backtestId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(backtestId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(backtestId)
+          && isValidPatternBacktest(incoming(), userId, backtestId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(backtestId)
+          && isValidPatternBacktest(incoming(), userId, backtestId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().diff(existing()).affectedKeys().hasOnly(['runAt', 'totalOccurrences', 'payloadJson']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(backtestId);
       }
     }
   }

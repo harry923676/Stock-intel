@@ -343,6 +343,48 @@
         "payloadJson": { "type": "string", "minLength": 2, "maxLength": 16000 }
       },
       "required": ["ownerId", "id", "fingerprint", "symbol", "read", "dismissed", "predictionTimestamp", "payloadJson"]
+    },
+    "PatternPreset": {
+      "title": "PatternPreset",
+      "description": "User-saved AI Chart Pattern Scanner configuration and filter preset.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 24000 },
+        "savedAt": { "type": "string", "minLength": 1, "maxLength": 40 }
+      },
+      "required": ["ownerId", "id", "name", "payloadJson", "savedAt"]
+    },
+    "PatternAlert": {
+      "title": "PatternAlert",
+      "description": "Deduplicated AI Chart Pattern Scanner alert record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fingerprint": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "read": { "type": "boolean" },
+        "dismissed": { "type": "boolean" },
+        "triggeredAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 16000 }
+      },
+      "required": ["ownerId", "id", "fingerprint", "symbol", "read", "dismissed", "triggeredAt", "payloadJson"]
+    },
+    "PatternBacktest": {
+      "title": "PatternBacktest",
+      "description": "Saved walk-forward historical backtesting summary for AI Chart Pattern Scanner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "runAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "totalOccurrences": { "type": "number" },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 120000 }
+      },
+      "required": ["ownerId", "id", "runAt", "totalOccurrences", "payloadJson"]
     }
   },
   "firestore": {
@@ -381,6 +423,18 @@
     "/users/{userId}/bmpAlerts/{alertId}": {
       "schema": { "$ref": "#/entities/BmpAlert" },
       "description": "User-owned deduplicated BMP alerts."
+    },
+    "/users/{userId}/patternPresets/{presetId}": {
+      "schema": { "$ref": "#/entities/PatternPreset" },
+      "description": "User-owned AI Chart Pattern Scanner presets and saved filter configurations."
+    },
+    "/users/{userId}/patternAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/PatternAlert" },
+      "description": "User-owned deduplicated AI Chart Pattern Scanner alerts."
+    },
+    "/users/{userId}/patternBacktests/{backtestId}": {
+      "schema": { "$ref": "#/entities/PatternBacktest" },
+      "description": "Saved walk-forward backtest summaries for AI Chart Pattern Scanner."
     }
   }
 }

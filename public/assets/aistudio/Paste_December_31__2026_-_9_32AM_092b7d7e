@@ -1,0 +1,1490 @@
+Act as a senior quantitative financial analyst, professional technical
+analyst, algorithmic trading system architect, full-stack developer
+and financial data engineer.
+
+Implement a complete, production-ready technical chart pattern
+recognition and stock screening module inside my existing Google AI
+Studio web application named "StockIntel AI".
+
+FEATURE NAME
+
+AI Chart Pattern Scanner
+
+Add this feature as a dedicated page in the existing navigation
+sidebar of StockIntel AI.
+
+Preserve all existing functionalities, API integrations, themes,
+database structures, authentication systems, UI components and
+responsive layouts.
+
+Do not remove, replace or damage any existing functionality.
+
+Inspect the existing project architecture before implementation and
+reuse existing components and services wherever possible.
+
+==========================================================
+1. PRIMARY OBJECTIVE
+==========================================================
+
+Automatically scan every stock currently included in the NIFTY 500
+index and identify stocks forming or having recently formed the
+following technical chart patterns on the DAILY timeframe.
+
+1. Double Top
+2. Double Top under formation
+3. Double Top near neckline breakdown
+4. Confirmed Double Top breakdown
+5. Cup Formation
+6. Cup under formation
+7. Cup approaching resistance
+8. Confirmed Cup breakout
+9. Cup and Handle Formation
+10. Cup and Handle breakout
+11. Failed Double Top
+12. Failed Cup breakout
+
+The scanner must analyse actual historical OHLCV market data,
+daily candlestick structures and closing-price movements.
+
+The primary purpose is to identify potential price movements as
+early as possible using available market information.
+
+Provide separate lists for bullish and bearish formations.
+
+The system must support early detection, formation monitoring,
+confirmation and invalidation.
+
+==========================================================
+2. STOCK UNIVERSE AND MARKET DATA
+==========================================================
+
+Automatically retrieve the latest official NIFTY 500 constituent
+list from NSE Indices or an authorised market data provider.
+
+Official reference:
+
+https://www.niftyindices.com/indices/equity/broad-based-indices/nifty-500
+
+Requirements:
+
+- Dynamically update the constituent list.
+- Do not permanently hardcode stock symbols.
+- Include all available constituents.
+- Handle additions, removals and symbol changes.
+- Maintain NSE symbol and ISIN mappings.
+- Display total constituents retrieved.
+- Display successfully scanned stocks.
+- Display failed, skipped and unavailable stocks.
+- Display constituent list update date.
+
+For each stock, retrieve up to 3 years of historical daily data.
+
+Required fields:
+
+- Stock symbol
+- Company name
+- Sector
+- Industry
+- Trading date
+- Open price
+- High price
+- Low price
+- Closing price
+- Previous closing price
+- Latest traded price
+- Trading volume
+- Delivery quantity, if available
+- Delivery percentage, if available
+- Market capitalisation, if available
+- Corporate actions
+
+Use reliable market data APIs already integrated into StockIntel AI.
+
+If the existing provider does not support the required historical
+data, implement a configurable market data provider interface.
+
+Use consistently adjusted historical OHLC prices to account for
+stock splits, bonus issues and other applicable corporate actions.
+
+Prevent false chart patterns caused by corporate actions,
+missing candles, duplicate records and incorrect price adjustments.
+
+Use Asia/Kolkata timezone and the NSE trading calendar.
+
+Never generate imaginary stock prices, artificial historical data,
+random pattern results or fabricated market information.
+
+If actual market data is unavailable, clearly display
+"Market Data Unavailable".
+
+==========================================================
+3. DUAL PRICE AND CANDLESTICK VERIFICATION ENGINE
+==========================================================
+
+Implement two independent pattern detection engines.
+
+ENGINE A — DAILY CANDLESTICK ANALYSIS
+
+Analyse:
+
+- Daily candle highs
+- Daily candle lows
+- Candle bodies
+- Upper and lower shadows
+- Opening and closing prices
+- Bullish and bearish rejection candles
+- Support and resistance levels
+- Swing highs and swing lows
+- Price gaps
+- Candle range
+- Volume behaviour
+
+ENGINE B — DAILY CLOSING PRICE ANALYSIS
+
+Analyse:
+
+- Daily closing-price line chart
+- Closing-price swing highs
+- Closing-price swing lows
+- Closing-price support and resistance
+- Closing-price pattern geometry
+- Closing-price breakout and breakdown
+
+Classify every detected pattern as:
+
+1. Candle and Closing Price Verified
+2. Candlestick Verified Only
+3. Closing Price Verified Only
+4. Developing Structure
+5. Invalidated Structure
+
+Provide a toggle:
+
+"Show only patterns verified by both candle and closing price"
+
+Enable this toggle by default for the primary results table.
+
+Allow users to disable it to discover additional early formations.
+
+Consider two detections equivalent when their corresponding
+major pivots occur within 5 trading sessions of each other and
+their resistance or support levels are within a configurable
+price tolerance.
+
+Do not treat an isolated candle wick as a confirmed breakout
+or breakdown.
+
+==========================================================
+4. AUTOMATIC SWING HIGH AND SWING LOW DETECTION
+==========================================================
+
+Build a deterministic mathematical pattern recognition engine.
+
+Use a combination of:
+
+- Local maxima and minima
+- Pivot point detection
+- ATR-based swing filtering
+- ZigZag-style price movement filtering
+- Percentage-based price deviation
+- Support and resistance clustering
+- Linear regression
+- Quadratic curve fitting
+- Price normalisation
+
+Default pivot detection settings:
+
+- Left-side candles: 5
+- Right-side candles: 5
+- Minimum significant swing: 3%
+- ATR period: 14
+- Minimum volatility-adjusted swing: 1.5 ATR
+
+A confirmed swing high should be a significant local high,
+and a confirmed swing low should be a significant local low.
+
+Use both percentage and volatility filters to suppress noise.
+
+Allow emerging pivots to be displayed separately as provisional
+when sufficient right-side candles are unavailable.
+
+Never use future candles before they become available.
+
+Store both the actual pivot date and the date on which that
+pivot became identifiable.
+
+Make all important parameters configurable.
+
+==========================================================
+5. ADVANCED DOUBLE TOP DETECTION
+==========================================================
+
+Identify an M-shaped price structure containing:
+
+1. Previous upward price movement
+2. First major peak P1
+3. Intermediate correction or valley V
+4. Second major peak P2
+5. Rejection near the first resistance level
+6. Possible decline towards the neckline
+7. Breakdown below the neckline
+
+DEFAULT DETECTION CONDITIONS
+
+A. Previous uptrend
+
+- Price appreciation of at least 15% before the first peak
+  within the preceding 20 to 120 trading sessions.
+- Prefer stocks with a rising 50-day moving average.
+- Record trend strength separately.
+
+B. First and second peak similarity
+
+Calculate:
+
+Peak Difference % =
+ABS(P1 - P2) / ((P1 + P2) / 2) × 100
+
+Classification:
+
+- 0% to 1%: Excellent symmetry
+- Above 1% to 2%: Strong symmetry
+- Above 2% to 3%: Acceptable symmetry
+- Above 3% to 5%: Weak or approximate formation
+- Above 5%: Reject under default settings
+
+Default accepted peak difference: 3%.
+
+C. Minimum separation
+
+- Minimum 10 trading sessions between P1 and P2.
+- Preferred separation of 20 to 80 trading sessions.
+- Maximum separation of 150 trading sessions.
+
+D. Intermediate correction
+
+Calculate:
+
+Average Peak = (P1 + P2) / 2
+
+Correction % =
+((Average Peak - Valley) / Average Peak) × 100
+
+Default conditions:
+
+- Minimum correction: 5%
+- Preferred correction: 8% to 25%
+- Maximum correction: 35%
+
+E. Neckline identification
+
+Identify the lowest significant price between P1 and P2.
+
+For candlestick analysis, use the intermediate swing low.
+
+For closing-price analysis, use the lowest relevant closing
+price between the peaks.
+
+Display both neckline values when they differ.
+
+F. Second peak rejection
+
+Analyse the second peak for:
+
+- Shooting star
+- Bearish engulfing
+- Evening star
+- Gravestone doji
+- Long upper wick
+- Bearish reversal candle
+- Lower closing price
+- Weakening buying volume
+- Negative RSI divergence
+- Negative MACD divergence
+
+These are supporting confirmations and must be scored
+separately from mandatory pattern geometry.
+
+G. Double Top stages
+
+STAGE 1 — Potential Double Top
+
+Price approaches the previous major resistance within 3%
+after completing the required correction.
+
+STAGE 2 — Double Top Formed
+
+Both peaks and the intermediate valley are identified,
+and the second peak has demonstrated rejection.
+
+The neckline has not yet been broken.
+
+STAGE 3 — Approaching Breakdown
+
+Price is above but within 3% of the neckline.
+
+STAGE 4 — Breakdown Confirmed
+
+A completed daily candle closes below the neckline by the
+configured breakdown buffer.
+
+Default buffer: 0.5%.
+
+STAGE 5 — Volume Confirmed Breakdown
+
+Confirmed breakdown with volume at least 1.5 times the
+average volume of the preceding 20 completed sessions.
+
+STAGE 6 — Neckline Retest
+
+Price returns towards the broken neckline after breakdown.
+
+STAGE 7 — Failed or Invalidated Double Top
+
+Price closes above the higher peak plus the configured
+invalidation buffer before confirmation, or reclaims the
+neckline after a breakdown under the configured failure rules.
+
+Distinguish invalidated setups from failed breakdowns.
+
+H. Double Top calculations
+
+Resistance = MAX(P1, P2)
+
+Pattern Height = Average Peak - Neckline
+
+Theoretical Downside Target =
+Neckline - Pattern Height
+
+Distance to Neckline % =
+((Latest Price - Neckline) / Neckline) × 100
+
+Potential Downside % =
+((Latest Price - Theoretical Target) / Latest Price) × 100
+
+Display the following:
+
+- First peak price and date
+- Second peak price and date
+- Peak difference percentage
+- Neckline price and date
+- Pattern duration
+- Pattern height
+- Latest market price
+- Distance from neckline
+- Breakdown confirmation price
+- Theoretical downside projection
+- Invalidation level
+- Volume ratio
+- RSI divergence
+- Current pattern stage
+
+Treat theoretical projections as conditional scenarios.
+
+Do not display a negative or economically invalid price target.
+
+==========================================================
+6. ADVANCED CUP FORMATION DETECTION
+==========================================================
+
+Identify stocks forming a rounded U-shaped price structure.
+
+The pattern should contain:
+
+1. Left rim resistance
+2. Gradual price decline
+3. Rounded bottom
+4. Stabilisation and accumulation
+5. Gradual recovery
+6. Right rim formation
+7. Possible breakout
+
+A handle must not be compulsory for detecting a standalone Cup.
+
+DEFAULT CUP DETECTION RULES
+
+A. Left rim
+
+Identify a significant historical swing high followed by
+a meaningful correction.
+
+B. Cup depth
+
+Calculate:
+
+Cup Depth % =
+((Left Rim - Cup Bottom) / Left Rim) × 100
+
+Default classification:
+
+- Below 8%: Shallow structure
+- 8% to 12%: Shallow Cup
+- Above 12% to 33%: Standard Cup
+- Above 33% to 50%: Deep Cup
+- Above 50%: High-risk or unusual structure
+
+Default accepted depth: 8% to 50%.
+
+C. Cup duration
+
+- Minimum duration: 30 trading sessions
+- Preferred duration: 45 to 180 trading sessions
+- Maximum duration: 500 trading sessions
+
+D. Rounded bottom verification
+
+Use mathematical curve fitting to differentiate a genuine
+rounded Cup from a sharp V-shaped recovery.
+
+Implement:
+
+- Normalised time and price coordinates
+- Quadratic regression
+- Positive curvature verification
+- Curve fitting R-squared calculation
+- Left-side downward slope
+- Bottom stabilisation
+- Right-side upward slope
+- Duration near the bottom
+- Comparison against a piecewise V-shaped fit
+
+Default roundedness requirements:
+
+- Positive quadratic curvature
+- Configurable minimum R-squared of 0.70
+- Estimated curve minimum within the central 60% of the Cup
+- At least 10% of the total Cup duration spent near the bottom
+- Both declining and recovering price segments must exist
+
+Define the bottom zone as the lowest 15% of the Cup's
+vertical price range.
+
+Reject sharp V-shaped recoveries where the V-shaped model
+fits materially better than the rounded curve.
+
+Do not use curve fitting alone to approve a formation.
+
+E. Right rim recovery
+
+Calculate:
+
+Cup Recovery % =
+((Latest Price - Cup Bottom) /
+(Left Rim - Cup Bottom)) × 100
+
+Classify as follows:
+
+- Below 40%: Early recovery
+- 40% to below 60%: Developing Cup
+- 60% to below 80%: Strong recovery
+- 80% to below 90%: Advanced formation
+- 90% to below 97%: Near completion
+- 97% to 103%: Right rim zone
+
+Calculate breakout confirmation independently and give it
+priority over the recovery classification.
+
+F. Rim symmetry
+
+Calculate:
+
+Rim Difference % =
+ABS(Left Rim - Right Rim) /
+((Left Rim + Right Rim) / 2) × 100
+
+Preferred difference: Within 3%.
+
+Maximum default difference: 5%.
+
+G. Volume behaviour
+
+Analyse:
+
+- Declining volume during correction
+- Lower volume near the bottom
+- Increasing volume during recovery
+- Accumulation signals
+- Increasing volume near resistance
+- Breakout volume expansion
+- Delivery percentage increase, when available
+
+H. Cup stages
+
+STAGE 1 — Early Cup Formation
+
+Meaningful correction followed by rounded bottom development.
+
+STAGE 2 — Developing Cup
+
+Recovery between 40% and 80%.
+
+STAGE 3 — Advanced Cup Formation
+
+Recovery between 80% and 90%.
+
+STAGE 4 — Near Completion
+
+Recovery of at least 90%, with price approaching the left rim.
+
+STAGE 5 — Cup Completed
+
+A valid rounded structure has recovered to the rim zone,
+with acceptable rim symmetry.
+
+STAGE 6 — Breakout Confirmed
+
+A completed daily candle closes above the established
+resistance level by at least the configured breakout buffer.
+
+Default buffer: 0.5%.
+
+STAGE 7 — Volume Confirmed Breakout
+
+Breakout volume is at least 1.5 times the average volume
+of the preceding 20 completed sessions.
+
+STAGE 8 — Breakout Retest
+
+Price revisits the breakout resistance after confirmation.
+
+STAGE 9 — Failed Breakout
+
+Price closes back below the breakout level by the configured
+failure buffer within the configured monitoring period.
+
+I. Cup calculations
+
+Cup Height = Left Rim - Cup Bottom
+
+Breakout Level = Established Rim Resistance
+
+Theoretical Upside Target =
+Breakout Level + Cup Height
+
+Distance to Breakout % =
+((Breakout Level - Latest Price) / Latest Price) × 100
+
+Potential Upside % =
+((Theoretical Target - Latest Price) / Latest Price) × 100
+
+Display:
+
+- Left rim date and price
+- Cup bottom date and price
+- Right rim date and price
+- Cup depth percentage
+- Cup recovery percentage
+- Cup duration
+- Roundedness measurement
+- Rim difference percentage
+- Latest market price
+- Breakout level
+- Distance to breakout
+- Theoretical upside projection
+- Volume confirmation
+- Invalidation level
+- Current formation stage
+
+==========================================================
+7. CUP AND HANDLE DETECTION
+==========================================================
+
+After identifying a valid Cup, independently check whether
+a handle has developed on the right side.
+
+Handle identification conditions:
+
+- Handle forms after recovery to the rim area.
+- Handle duration of 5 to 30 trading sessions.
+- Handle correction generally between 3% and 15%.
+- Handle remains in the upper half of the Cup.
+- Prefer handle depth below one-third of Cup depth.
+- Prefer declining volume during handle consolidation.
+- Handle should have sideways or slightly downward movement.
+- Avoid excessive price volatility during consolidation.
+
+Identify:
+
+- Cup completed, awaiting handle
+- Handle forming
+- Handle completed
+- Handle breakout approaching
+- Handle breakout confirmed
+- Handle breakout with strong volume
+- Failed handle breakout
+
+Calculate and display:
+
+- Handle high
+- Handle low
+- Handle depth
+- Handle duration
+- Handle resistance
+- Breakout price
+- Distance from breakout
+- Volume ratio
+- Theoretical target
+- Invalidation level
+
+Keep standalone Cup and Cup and Handle results available
+as separate filters.
+
+==========================================================
+8. EARLY OPPORTUNITY DETECTION
+==========================================================
+
+Create a dedicated section named:
+
+"Before the Move — Early Pattern Radar"
+
+This section should identify stocks approaching important
+technical levels before confirmation.
+
+BULLISH EARLY DETECTION
+
+Identify stocks where:
+
+- Cup recovery is at least 80%.
+- Price is approaching the previous resistance.
+- Price is within 5% of the breakout level.
+- Volume is showing accumulation.
+- RSI is improving.
+- MACD momentum is improving.
+- Relative strength is improving against NIFTY 500.
+- Price volatility is contracting near resistance.
+
+BEARISH EARLY DETECTION
+
+Identify stocks where:
+
+- Double Top structure has formed.
+- Second peak shows rejection.
+- Price is approaching the neckline.
+- Price is within 5% above neckline support.
+- RSI is weakening.
+- MACD is weakening.
+- Selling volume is increasing.
+- Relative strength is declining.
+
+Create proximity filters:
+
+- Within 1% of breakout
+- Within 2% of breakout
+- Within 3% of breakout
+- Within 5% of breakout
+- Within 1% of breakdown
+- Within 2% of breakdown
+- Within 3% of breakdown
+- Within 5% of breakdown
+
+Display the exact price required to trigger confirmation.
+
+Do not claim that an approaching level guarantees a future move.
+
+==========================================================
+9. ADDITIONAL TECHNICAL CONFIRMATION
+==========================================================
+
+For every detected stock, calculate:
+
+TREND INDICATORS
+
+- EMA 9
+- EMA 20
+- EMA 50
+- EMA 100
+- EMA 200
+- SMA 50
+- SMA 200
+- ADX 14
+- Positive DI and Negative DI
+
+MOMENTUM INDICATORS
+
+- RSI 14
+- MACD 12,26,9
+- MACD histogram
+- Stochastic RSI
+- Rate of Change
+- Bullish divergence
+- Bearish divergence
+
+VOLUME INDICATORS
+
+- Current volume
+- Previous 20-session average volume
+- Relative volume
+- On Balance Volume
+- Money Flow Index
+- Accumulation Distribution Line
+- Chaikin Money Flow
+- Delivery volume, if available
+
+VOLATILITY INDICATORS
+
+- ATR 14
+- Bollinger Bands 20,2
+- Bollinger Band Width
+- Historical volatility
+- Volatility contraction
+
+MARKET COMPARISON
+
+- Relative strength against NIFTY 50
+- Relative strength against NIFTY 500
+- Relative strength against sector index
+- Sector trend
+- Overall market trend
+
+Use these indicators as supporting evidence.
+
+A strong technical indicator must never compensate for a
+missing mandatory chart pattern condition.
+
+==========================================================
+10. PATTERN QUALITY SCORING SYSTEM
+==========================================================
+
+Implement a transparent mathematical scoring system out of 100.
+
+DOUBLE TOP QUALITY SCORE
+
+- Peak similarity:                 20
+- Intermediate correction:        10
+- Previous uptrend:               10
+- Pattern duration:               10
+- Second peak rejection:          10
+- Volume behaviour:               10
+- Bearish momentum divergence:     10
+- Neckline clarity:               10
+- Candle and closing agreement:    10
+
+TOTAL:                            100
+
+CUP QUALITY SCORE
+
+- Rounded U-shape quality:         20
+- Cup depth suitability:           10
+- Rim symmetry:                    10
+- Cup duration:                    10
+- Bottom stabilisation:            10
+- Recovery strength:               10
+- Volume behaviour:                10
+- Relative strength:               10
+- Candle and closing agreement:    10
+
+TOTAL:                            100
+
+QUALITY CLASSIFICATION
+
+- 90 to 100: Exceptional Structure
+- 80 to 89: Very Strong Structure
+- 70 to 79: Strong Structure
+- 60 to 69: Moderate Structure
+- 50 to 59: Weak Structure
+- Below 50: Low Quality
+
+Provide an expandable score breakdown for every stock.
+
+Document exact scoring formulas and partial-credit rules.
+
+For developing patterns, identify unavailable stage-dependent
+measurements and display evidence coverage.
+
+Keep pattern quality, pattern completion and breakout
+confirmation as independent measurements.
+
+IMPORTANT:
+
+A pattern quality score of 90/100 does not mean a 90%
+probability of success.
+
+Never label heuristic scores as statistical probabilities.
+
+==========================================================
+11. USER INTERFACE AND DASHBOARD
+==========================================================
+
+Create a premium, professional financial analytics dashboard
+consistent with the existing StockIntel AI design.
+
+PAGE TITLE
+
+AI Chart Pattern Scanner
+
+SUBTITLE
+
+Discover emerging bullish and bearish chart structures
+across the NIFTY 500.
+
+Create summary cards showing:
+
+- Total NIFTY 500 constituents
+- Stocks scanned
+- Double Tops detected
+- Confirmed breakdowns
+- Cups detected
+- Cup and Handle formations
+- Confirmed breakouts
+- Near-breakout opportunities
+- Near-breakdown opportunities
+- Failed patterns
+- Data unavailable count
+- Last successful scan time
+
+CREATE THE FOLLOWING TABS
+
+1. All Patterns
+2. Double Top
+3. Cup Formation
+4. Cup and Handle
+5. Early Pattern Radar
+6. Near Breakout
+7. Near Breakdown
+8. Confirmed Breakouts
+9. Confirmed Breakdowns
+10. Failed Patterns
+11. My Watchlist
+12. Historical Performance
+13. Scanner Settings
+
+Provide a visible "Scan NIFTY 500 Now" button.
+
+During scanning display:
+
+- Live scanning progress
+- Number of stocks completed
+- Current stock being processed
+- Successful data retrieval count
+- Failed requests
+- Estimated remaining time
+- Cancel scan option
+
+Keep the interface responsive during processing.
+
+==========================================================
+12. DOUBLE TOP RESULTS TABLE
+==========================================================
+
+Display the following sortable columns:
+
+- Rank
+- Stock symbol
+- Company name
+- Sector
+- Latest price ₹
+- Daily change %
+- First top ₹
+- First top date
+- Second top ₹
+- Second top date
+- Peak difference %
+- Neckline ₹
+- Distance to neckline %
+- Breakdown trigger ₹
+- Theoretical downside target ₹
+- Potential downside %
+- Pattern duration
+- RSI
+- Relative volume
+- Bearish divergence
+- Candle verification
+- Closing-price verification
+- Pattern quality score
+- Pattern stage
+- Detection date
+- View chart
+- Add to watchlist
+
+Use red colour accents for bearish formations.
+
+Highlight stocks approaching neckline breakdown.
+
+==========================================================
+13. CUP FORMATION RESULTS TABLE
+==========================================================
+
+Display the following sortable columns:
+
+- Rank
+- Stock symbol
+- Company name
+- Sector
+- Latest price ₹
+- Daily change %
+- Left rim ₹
+- Left rim date
+- Cup bottom ₹
+- Cup bottom date
+- Right rim ₹
+- Cup depth %
+- Cup recovery %
+- Cup duration
+- Roundedness
+- Handle status
+- Breakout trigger ₹
+- Distance to breakout %
+- Theoretical upside target ₹
+- Potential upside %
+- RSI
+- Relative volume
+- Relative strength
+- Candle verification
+- Closing-price verification
+- Pattern quality score
+- Pattern stage
+- Detection date
+- View chart
+- Add to watchlist
+
+Use green and teal colour accents for bullish formations.
+
+Highlight stocks approaching resistance.
+
+Provide horizontal scrolling, sticky columns, column selection,
+pagination and mobile-friendly layouts.
+
+==========================================================
+14. INTERACTIVE CHART VISUALISATION
+==========================================================
+
+When a user clicks a stock, open an interactive detailed
+technical analysis chart.
+
+Use the existing charting library or a compatible professional
+financial charting library.
+
+Provide:
+
+- Daily candlestick chart
+- Closing-price line chart
+- Volume chart
+- RSI panel
+- MACD panel
+- Moving averages
+- Zoom and pan
+- Crosshair
+- Full-screen mode
+- Historical price tooltips
+- Time-range selection
+
+DOUBLE TOP VISUALISATION
+
+Automatically draw:
+
+- First peak marker P1
+- Second peak marker P2
+- Intermediate valley marker
+- M-shaped pattern overlay
+- Resistance zone
+- Neckline
+- Breakdown trigger
+- Breakdown confirmation candle
+- Theoretical downside target
+- Invalidation level
+- Pattern duration
+
+CUP VISUALISATION
+
+Automatically draw:
+
+- Left rim marker
+- Cup bottom marker
+- Right rim marker
+- Rounded U-shaped fitted curve
+- Cup depth measurement
+- Resistance line
+- Handle trendlines, when available
+- Breakout trigger
+- Breakout confirmation candle
+- Theoretical upside target
+- Invalidation level
+
+Draw all overlays using actual historical price and time
+coordinates.
+
+Never draw an idealised pattern that misrepresents the
+underlying market data.
+
+Provide a toggle to show or hide each overlay.
+
+Add an option to switch between:
+
+- Candlestick view
+- Closing-price view
+- Side-by-side comparison
+
+==========================================================
+15. AI-POWERED PATTERN EXPLANATION
+==========================================================
+
+Integrate Gemini AI to explain the mathematically detected
+patterns in simple and professional language.
+
+For each stock, generate a structured explanation containing:
+
+1. Which pattern has been identified?
+2. Why does it qualify as this pattern?
+3. When did the formation begin?
+4. When was the pattern first detectable?
+5. What are the important price levels?
+6. How strong is the pattern?
+7. What technical evidence supports the formation?
+8. What evidence contradicts the formation?
+9. Is volume supporting the pattern?
+10. What price confirms the breakout or breakdown?
+11. What price invalidates the formation?
+12. What is the conditional theoretical target?
+13. What risks could cause the pattern to fail?
+14. Has a similar historical pattern been observed?
+15. What should the user monitor in the next trading sessions?
+
+Use deterministic calculations as the source of truth.
+
+Gemini must receive structured calculated market data and
+must never invent prices, dates, indicators, probabilities
+or historical results.
+
+If historical evidence is unavailable, explicitly state
+that insufficient historical evidence is available.
+
+Do not use Gemini to estimate OHLC values from chart images.
+
+==========================================================
+16. ADVANCED FILTERS
+==========================================================
+
+Provide filters for:
+
+- Pattern type
+- Pattern stage
+- Sector
+- Industry
+- Market capitalisation
+- Stock price range
+- Pattern quality score
+- Pattern duration
+- Pattern detection date
+- Cup depth
+- Cup recovery
+- Peak difference
+- Distance from neckline
+- Distance from breakout
+- RSI range
+- Relative volume
+- Delivery percentage
+- Relative strength
+- Volume confirmation
+- Bullish divergence
+- Bearish divergence
+- Candle and closing-price verification
+- Above EMA 200
+- Below EMA 200
+- Newly formed today
+- Formed within last 5 sessions
+- Formed within last 10 sessions
+- Formed within last 30 sessions
+
+Create quick filter presets:
+
+- Best Double Tops
+- Best Cup Formations
+- High Quality Patterns Above 80
+- Almost Ready for Breakout
+- Almost Ready for Breakdown
+- Strong Volume Confirmation
+- Newly Detected Today
+- Cup Recovery Above 90%
+- Double Top Difference Below 2%
+- Within 2% of Critical Price
+- Both Candle and Price Verified
+
+Allow users to save custom scanner configurations.
+
+==========================================================
+17. AUTOMATIC SCANNING AND ALERTS
+==========================================================
+
+Implement automatic end-of-day scanning through a secure
+backend scheduler.
+
+Default schedule:
+
+- 4:00 PM IST on NSE trading days
+- Retry when final end-of-day data is unavailable
+- Manual scanning at any time
+- Optional intraday monitoring when supported by the provider
+
+Use only completed daily candles for confirmed signals.
+
+Display intraday conditions separately as provisional.
+
+Generate alerts when:
+
+- A new Double Top forms.
+- A new Cup forms.
+- A Cup reaches 80% recovery.
+- A Cup reaches 90% recovery.
+- A Cup and Handle forms.
+- Price comes within 3% of breakout.
+- Price comes within 1% of breakout.
+- Price comes within 3% of breakdown.
+- Price comes within 1% of breakdown.
+- A confirmed breakout occurs.
+- A confirmed breakdown occurs.
+- A formation becomes invalid.
+- A breakout or breakdown fails.
+
+Implement:
+
+- In-app notifications
+- Browser notifications with permission
+- Watchlist alerts
+- Optional email integration
+- Optional Telegram integration
+
+Prevent duplicate notifications for unchanged signals.
+
+Store alert history with timestamps and triggering conditions.
+
+==========================================================
+18. HISTORICAL BACKTESTING AND ACCURACY
+==========================================================
+
+Implement a historical backtesting module for both chart
+patterns.
+
+Use as much reliable historical data as available, preferably
+5 to 10 years where supported.
+
+For every historically detected pattern, analyse subsequent
+price performance after:
+
+- 1 trading session
+- 3 trading sessions
+- 5 trading sessions
+- 10 trading sessions
+- 20 trading sessions
+- 30 trading sessions
+- 60 trading sessions
+
+Calculate:
+
+- Total historical occurrences
+- Successful breakouts
+- Successful breakdowns
+- Failed formations
+- False breakout rate
+- False breakdown rate
+- Average forward return
+- Median forward return
+- Maximum favourable excursion
+- Maximum adverse excursion
+- Target achievement rate
+- Invalidation rate
+- Average time to reach target
+- Historical movement above 5%
+- Historical movement above 10%
+- Historical movement above 15%
+
+Separate historical results by:
+
+- Pattern type
+- Pattern stage
+- Quality score range
+- Sector
+- Market capitalisation
+- Volume confirmation
+- Bullish and bearish market regimes
+
+Use point-in-time index membership where available.
+
+Prevent:
+
+- Look-ahead bias
+- Survivorship bias
+- Data leakage
+- Future candle usage
+- Duplicate counting of overlapping signals
+- Selection bias from reporting only successful patterns
+
+Use walk-forward validation.
+
+Define successful and failed signals explicitly before testing.
+
+For target-before-invalidation tests, handle candles touching
+both levels conservatively or mark them as ambiguous.
+
+Include transaction costs and slippage for strategy simulations.
+
+Display sample size and confidence intervals.
+
+Only display empirical probabilities when supported by
+sufficient out-of-sample evidence.
+
+If fewer than 50 comparable completed observations are
+available, display "Insufficient Historical Sample" instead
+of a precise probability.
+
+Never manufacture accuracy percentages.
+
+==========================================================
+19. RANKING SYSTEM
+==========================================================
+
+Create separate rankings for:
+
+- Bullish Cup opportunities
+- Bearish Double Top opportunities
+- Early formations
+- Confirmed formations
+
+Default ranking formula for developing opportunities:
+
+- Pattern quality:           40%
+- Proximity to trigger:      20%
+- Pattern completion:        15%
+- Volume confirmation:       10%
+- Momentum confirmation:     10%
+- Relative strength:          5%
+
+Normalise every component to a 0–100 scale.
+
+Use direction-aware calculations for bearish formations.
+
+For confirmed patterns, replace proximity with confirmation
+strength and recency.
+
+Exclude invalidated and stale formations from active rankings.
+
+Default ranking rules:
+
+- Highest opportunity score first.
+- Resolve ties using pattern quality.
+- Resolve remaining ties using latest detection date.
+- Use stock symbol as the final deterministic tie-breaker.
+- Recalculate visible ranking after filters are applied.
+- Ensure displayed rank matches the actual sorted order.
+- Never sort numerical values as text.
+- Never allow missing data to improve a score.
+
+Provide a detailed ranking explanation on hover.
+
+==========================================================
+20. DATABASE AND BACKEND ARCHITECTURE
+==========================================================
+
+Implement reusable modules equivalent to:
+
+- nifty500ConstituentService
+- marketDataService
+- historicalPriceService
+- corporateActionService
+- swingDetectionEngine
+- doubleTopDetector
+- cupPatternDetector
+- cupHandleDetector
+- candlestickVerificationEngine
+- closingPriceVerificationEngine
+- technicalIndicatorEngine
+- patternScoringEngine
+- patternRankingEngine
+- patternValidationEngine
+- backtestingEngine
+- patternAlertService
+- patternExplanationService
+- patternScanScheduler
+
+Adapt file names and programming language to the existing
+project architecture.
+
+Persist:
+
+- Stock master
+- Historical OHLCV data
+- Pattern detection results
+- Pattern pivot coordinates
+- First detection timestamp
+- Confirmation timestamp
+- Invalidation timestamp
+- Pattern status history
+- Quality score breakdown
+- Technical indicator snapshots
+- User watchlists
+- Alert history
+- Scanner configurations
+- Backtesting results
+
+Maintain a unique pattern identifier using the stock symbol,
+timeframe, pattern type and anchor pivot dates.
+
+Update an existing pattern as it develops.
+
+Do not create unnecessary duplicate records on every scan.
+
+Keep API credentials and private keys securely on the server.
+
+==========================================================
+21. PERFORMANCE OPTIMISATION
+==========================================================
+
+The scanner must efficiently process the complete NIFTY 500
+universe without freezing the browser.
+
+Implement:
+
+- Server-side batch processing
+- Controlled parallel API calls
+- Provider rate-limit handling
+- Request queues
+- Exponential backoff
+- Incremental historical data updates
+- Historical data caching
+- Background processing
+- Scan cancellation
+- Progress tracking
+- Error recovery
+- Failed-symbol retry
+- Database indexing
+
+Avoid downloading the complete historical dataset during
+every scan.
+
+Avoid making hundreds of unnecessary Gemini API calls.
+
+Run mathematical pattern detection first.
+
+Generate AI explanations on demand or for selected qualified
+patterns to reduce processing time and API cost.
+
+==========================================================
+22. EXPORT AND REPORTING
+==========================================================
+
+Allow users to export scan results in:
+
+- Excel
+- CSV
+- PDF
+- High-resolution PNG chart
+
+Include the following in exported reports:
+
+- Scan date and time
+- Pattern type
+- Stock name and symbol
+- Current price
+- Important historical prices and dates
+- Pattern measurements
+- Breakout or breakdown trigger
+- Quality score
+- Pattern stage
+- Theoretical projection
+- Invalidation price
+- Technical justification
+- Data source
+- Data freshness
+
+Provide a crystal-clear 4K PNG chart export option with
+readable labels and pattern overlays.
+
+==========================================================
+23. MANDATORY TESTING AND VALIDATION
+==========================================================
+
+Create automated unit and integration tests for:
+
+- Valid Double Top
+- Unequal peaks
+- False Double Top
+- Double Top without prior uptrend
+- Double Top without neckline breakdown
+- Confirmed neckline breakdown
+- Failed breakdown
+- Valid rounded Cup
+- Sharp V-shaped recovery
+- Incomplete Cup
+- Cup with Handle
+- Cup without Handle
+- Failed Cup breakout
+- Candle-only price spike
+- Closing price confirmation
+- Missing market data
+- Corporate action adjustment
+- Duplicate signals
+- Incorrect future pivot detection
+- Numerical sorting
+- Ranking consistency
+- API failure recovery
+- Partial scan completion
+
+Synthetic data is permitted exclusively within isolated
+automated tests.
+
+Never display synthetic test stocks as live scanner results.
+
+Verify that the scanner produces consistent results when
+executed repeatedly against the same historical dataset.
+
+==========================================================
+24. FINAL IMPLEMENTATION INSTRUCTIONS
+==========================================================
+
+Implement the complete feature inside my existing
+StockIntel AI project.
+
+Do not stop after creating the UI.
+
+Do not provide only a project plan or pseudocode.
+
+Implement the actual:
+
+- Market data integration
+- Mathematical pattern detection
+- Candlestick verification
+- Closing-price verification
+- Technical indicators
+- Pattern scoring
+- Ranking
+- Interactive chart overlays
+- Filtering
+- Database persistence
+- Scanner execution
+- AI explanation
+- Alert generation
+- Historical backtesting
+- Export functionality
+- Automated tests
+
+Preserve the existing application design and functionality.
+
+Ensure every button, filter, tab, chart and calculation works.
+
+Make all detection thresholds configurable because the
+specified values are initial screening heuristics that require
+historical validation.
+
+Use real market data wherever available.
+
+If external API credentials or infrastructure are required,
+implement the integration interface, clearly identify missing
+configuration and provide precise setup instructions.
+
+Never pretend that an unavailable service is connected.
+
+After implementation:
+
+1. Run the build.
+2. Resolve compilation and runtime errors.
+3. Execute automated tests.
+4. Verify scanner calculations.
+5. Verify chart coordinates against historical prices.
+6. Verify ranking consistency.
+7. Verify market data freshness.
+8. Report completed functionality.
+9. Report remaining external dependencies.
+10. Explain how to run the production scanner.
+
+The final feature must provide an accurate, transparent,
+explainable and professional technical pattern screening
+experience within StockIntel AI.

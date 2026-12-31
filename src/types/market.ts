@@ -69,6 +69,7 @@ export type TimeZoneCode = 'IST' | 'UTC' | 'EST';
 export type NavView =
   | 'dashboard'
   | 'bmp'
+  | 'patterns'
   | 'screener'
   | 'options'
   | 'news'

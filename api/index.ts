@@ -6,6 +6,7 @@ import { smartApiRouter } from './smartapiRoutes.ts';
 import { optionsRouter } from './optionsRoutes.ts';
 import { marketRouter } from './marketRoutes.ts';
 import { bmpRouter } from './bmpRoutes.ts';
+import { patternRouter } from './patternRoutes.ts';
 import {
   buildScreenerCsv,
   computeUniverseBreadth,
@@ -331,6 +332,7 @@ app.use('/api/smartapi', smartApiRouter);
 app.use('/api/options', optionsRouter);
 app.use('/api/market', marketRouter);
 app.use('/api/bmp', bmpRouter);
+app.use('/api/patterns', patternRouter);
 
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({

@@ -10,6 +10,7 @@ import {
   MessageSquare,
   Moon,
   Newspaper,
+  Radar,
   Settings,
   SlidersHorizontal,
   Sun,
@@ -37,6 +38,7 @@ import { SettingsView } from './components/SettingsView';
 import { StockAnalysisView } from './components/StockAnalysisView';
 import { WatchlistView } from './components/WatchlistView';
 import { BigMovePredictorView } from './components/bmp/BigMovePredictorView';
+import { PatternScannerView } from './components/PatternScannerView';
 import { useAuth } from './contexts/AuthContext';
 import {
   createWatchlistCloud,
@@ -1038,6 +1040,7 @@ export default function App() {
   const navItems: Array<{ id: NavView; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
     { id: 'bmp', label: 'Big Move Predictor AI', icon: Crosshair },
+    { id: 'patterns', label: 'AI Chart Pattern Scanner', icon: Radar },
     { id: 'screener', label: 'Screener', icon: SlidersHorizontal },
     { id: 'options', label: 'Option Chain', icon: Layers },
     { id: 'news', label: 'News Desk', icon: Newspaper },
@@ -1345,6 +1348,17 @@ export default function App() {
               watchlistSymbols={allWatchlistSymbols}
               onToggleWatchlist={handleTogglePrimaryWatchlist}
               smartApiConnected={Boolean(smartApiStatus?.connected)}
+            />
+          )}
+
+          {view === 'patterns' && (
+            <PatternScannerView
+              watchlistSymbols={allWatchlistSymbols}
+              onToggleWatchlist={handleTogglePrimaryWatchlist}
+              onAskAboutStock={(sym) => {
+                setAssistantSymbol(sym);
+                handleNavigateView('assistant');
+              }}
             />
           )}
 
