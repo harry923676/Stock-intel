@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
-import { parseNseFiiDiiResponse, type FiiDiiFlowData } from '../src/lib/fiiDiiParser.ts';
+import { parseNseFiiDiiResponse, type FiiDiiFlowData } from '../../src/lib/fiiDiiParser.ts';
 import {
   buildStockHistoryFromYahoo,
   buildUnifiedMarketIndices,
@@ -14,15 +14,15 @@ import {
   type NseIndexCloseRow,
   type ParsedYahooQuote,
   type YahooChartRawPayload,
-} from '../src/lib/marketFeedEngine.ts';
-import { resolveQuerySymbol, type LiveSmartApiQuoteInput } from '../src/lib/quoteResolver.ts';
-import { getRecentIstTradingDates } from '../src/lib/screenerEngine.ts';
+} from '../../src/lib/marketFeedEngine.ts';
+import { resolveQuerySymbol, type LiveSmartApiQuoteInput } from '../../src/lib/quoteResolver.ts';
+import { getRecentIstTradingDates } from '../../src/lib/screenerEngine.ts';
 import { getFoCache } from './optionsRoutes.ts';
 import {
   fetchNseLiveIndices,
   fetchNseLiveMarketQuoteInput,
 } from './nseLiveClient.ts';
-import type { MarketIndex, StockHistoryData } from '../src/types/market.ts';
+import type { MarketIndex, StockHistoryData } from '../../src/types/market.ts';
 
 const YAHOO_HEADERS = {
   'User-Agent':

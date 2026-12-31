@@ -9,8 +9,8 @@ import {
   type NseLiveEquityQuote,
   type NseLiveIndexQuote,
   type NseLiveOptionChainResult,
-} from '../src/lib/nseLiveEngine.ts';
-import type { LiveSmartApiQuoteInput } from '../src/lib/quoteResolver.ts';
+} from '../../src/lib/nseLiveEngine.ts';
+import type { LiveSmartApiQuoteInput } from '../../src/lib/quoteResolver.ts';
 
 // Strictly hardcoded official NSE India domain (prevents SSRF).
 const NSE_ORIGIN = 'https://www.nseindia.in';

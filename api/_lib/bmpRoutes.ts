@@ -2,10 +2,10 @@ import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
-import { getScreenerCache } from './index.ts';
+import { getScreenerCache } from '../index.ts';
 import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
 import { resolveQuotesAndTrends } from './directionGateService.ts';
-import { evaluatePriceTrendAlignment } from '../src/lib/directionAlignment.ts';
+import { evaluatePriceTrendAlignment } from '../../src/lib/directionAlignment.ts';
 import { getFoCache } from './optionsRoutes.ts';
 import { fetchYahooChartRaw } from './marketRoutes.ts';
 import {
@@ -24,12 +24,12 @@ import {
   EVENT_CATEGORY_LABELS,
   MODE_DEFAULT_PRESETS,
   type BmpTemplateKind,
-} from '../src/lib/bmpCore.ts';
-import { analyzeTechnicalSnapshot, type OhlcvCandle } from '../src/lib/bmpTechnical.ts';
+} from '../../src/lib/bmpCore.ts';
+import { analyzeTechnicalSnapshot, type OhlcvCandle } from '../../src/lib/bmpTechnical.ts';
 import {
   extractFeaturesFromSnapshot,
   predictCalibratedTouchProbs,
-} from '../src/lib/bmpCalibrator.ts';
+} from '../../src/lib/bmpCalibrator.ts';
 import {
   getActiveCalibration,
   getCalibrationSummary,
@@ -40,7 +40,7 @@ import {
   classifyMissedOpportunity,
   computeBacktestMetrics,
   getIstClockSnapshot,
-} from '../src/lib/bmpAnalytics.ts';
+} from '../../src/lib/bmpAnalytics.ts';
 import type {
   BmpAiResearchReport,
   BmpCalibrationSummary,
@@ -51,7 +51,7 @@ import type {
   BmpProviderHealth,
   BmpScannerSettings,
   BmpScanRunSummary,
-} from '../src/types/bmp.ts';
+} from '../../src/types/bmp.ts';
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;

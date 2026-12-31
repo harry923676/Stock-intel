@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveQuerySymbol } from '../src/lib/quoteResolver.ts';
-import { sanitizeAndAdjustCandles } from '../src/lib/patternSwings.ts';
-import { runStockPatternAnalysis } from '../src/lib/patternScoring.ts';
-import { computeFullIndicators } from '../src/lib/patternIndicators.ts';
+import { resolveQuerySymbol } from '../../src/lib/quoteResolver.ts';
+import { sanitizeAndAdjustCandles } from '../../src/lib/patternSwings.ts';
+import { runStockPatternAnalysis } from '../../src/lib/patternScoring.ts';
+import { computeFullIndicators } from '../../src/lib/patternIndicators.ts';
 import type {
   AdjustedOhlcvCandle,
   DetectedPatternRecord,
@@ -14,9 +14,9 @@ import type {
   ScanJobStatus,
   StockMarketDataRecord,
   UniverseScanSummary,
-} from '../src/types/patterns.ts';
-import { DEFAULT_PATTERN_SCANNER_CONFIG } from '../src/types/patterns.ts';
-import type { ScreenerStock } from '../src/lib/screenerEngine.ts';
+} from '../../src/types/patterns.ts';
+import { DEFAULT_PATTERN_SCANNER_CONFIG } from '../../src/types/patterns.ts';
+import type { ScreenerStock } from '../../src/lib/screenerEngine.ts';
 import { getTop1000Universe } from './top1000Universe.ts';
 
 const CACHE_DIR = path.resolve(process.cwd(), '.cache', 'pattern-scanner');

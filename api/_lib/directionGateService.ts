@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getScreenerCache } from './index.ts';
+import { getScreenerCache } from '../index.ts';
 import { fetchBestMarketQuoteForSymbol, fetchYahooChartRaw } from './marketRoutes.ts';
 import {
   computeTrendStateFromCloses,
   type ComputedTrendMetrics,
-} from '../src/lib/directionAlignment.ts';
+} from '../../src/lib/directionAlignment.ts';
 
 const CANDLE_CACHE_DIR = path.resolve(process.cwd(), '.cache', 'pattern-scanner', 'candles');
 const TREND_TTL_MS = 30 * 60 * 1000;

@@ -1,7 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import { unzipSync } from 'fflate';
-import { getRecentIstTradingDates } from '../src/lib/screenerEngine.ts';
-import { resolveQuerySymbol } from '../src/lib/quoteResolver.ts';
+import { getRecentIstTradingDates } from '../../src/lib/screenerEngine.ts';
+import { resolveQuerySymbol } from '../../src/lib/quoteResolver.ts';
 import {
   buildFoSymbolCatalog,
   buildOptionChainSnapshot,
@@ -9,7 +9,7 @@ import {
   parseNseFoUdiffCsv,
   type OptionSymbolInfo,
   type RawFoRow,
-} from '../src/lib/optionChainEngine.ts';
+} from '../../src/lib/optionChainEngine.ts';
 import { fetchBestMarketQuoteForSymbol } from './marketRoutes.ts';
 import { fetchNseLiveOptionChain } from './nseLiveClient.ts';
 

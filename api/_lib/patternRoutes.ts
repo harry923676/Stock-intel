@@ -1,9 +1,9 @@
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
-import { getScreenerCache } from './index.ts';
+import { getScreenerCache } from '../index.ts';
 import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
-import { evaluatePatternLiveAlignment } from '../src/lib/directionAlignment.ts';
+import { evaluatePatternLiveAlignment } from '../../src/lib/directionAlignment.ts';
 import {
   fetchNifty500Constituents,
   getAdjustedHistoricalCandles,
@@ -15,8 +15,8 @@ import {
   savePersistedAlerts,
   startPatternEodScheduler,
 } from './patternDataService.ts';
-import { computeFullIndicators } from '../src/lib/patternIndicators.ts';
-import { runWalkForwardBacktest } from '../src/lib/patternBacktest.ts';
+import { computeFullIndicators } from '../../src/lib/patternIndicators.ts';
+import { runWalkForwardBacktest } from '../../src/lib/patternBacktest.ts';
 import {
   DEFAULT_PATTERN_SCANNER_CONFIG,
   type BacktestSummary,
@@ -24,7 +24,7 @@ import {
   type PatternAiExplanation,
   type PatternScannerConfig,
   type StockMarketDataRecord,
-} from '../src/types/patterns.ts';
+} from '../../src/types/patterns.ts';
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -79,11 +79,11 @@ const configSchema = z.object({
   handleMaxDepthPct: z.number().min(5).max(25).default(15.0),
 });
 
-let screenerMapSnapshot: Map<string, import('../src/lib/screenerEngine.ts').ScreenerStock> | undefined;
+let screenerMapSnapshot: Map<string, import('../../src/lib/screenerEngine.ts').ScreenerStock> | undefined;
 let latestBacktestCache: BacktestSummary | null = null;
 
 async function ensureScreenerMap(): Promise<
-  Map<string, import('../src/lib/screenerEngine.ts').ScreenerStock> | undefined
+  Map<string, import('../../src/lib/screenerEngine.ts').ScreenerStock> | undefined
 > {
   try {
     const cache = await getScreenerCache(false);

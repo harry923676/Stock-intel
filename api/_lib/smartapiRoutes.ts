@@ -24,9 +24,9 @@ import {
   type ScripMasterEntry,
   type SmartApiDiagnosticCode,
   type SmartApiRawQuote,
-} from '../src/lib/smartApiEngine.ts';
+} from '../../src/lib/smartApiEngine.ts';
 
-import { formatExpiryDdMmmYyyy, type LiveOptionOverlayItem, type OptionType } from '../src/lib/optionChainEngine.ts';
+import { formatExpiryDdMmmYyyy, type LiveOptionOverlayItem, type OptionType } from '../../src/lib/optionChainEngine.ts';
 
 // Strictly hardcoded Angel One official endpoints (default direct targets).
 const ANGEL_BASE = 'https://apiconnect.angelone.in';

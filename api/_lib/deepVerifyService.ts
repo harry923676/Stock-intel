@@ -4,14 +4,14 @@ import { GoogleGenAI } from '@google/genai';
 import {
   buildDeepVerifyKey,
   deduplicateIndependentOutlets,
-} from '../src/lib/fiiDiiParser.ts';
+} from '../../src/lib/fiiDiiParser.ts';
 import type {
   DeepVerificationAiCitation,
   DeepVerificationFiling,
   DeepVerificationNewsSource,
   DeepVerificationResult,
   NewsIntelligenceEvent,
-} from '../src/types/market.ts';
+} from '../../src/types/market.ts';
 
 const CACHE_DIR = path.resolve(process.cwd(), '.cache', 'news');
 const DEEP_VERIFY_FILE = path.join(CACHE_DIR, 'deep-verify.json');

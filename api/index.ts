@@ -2,13 +2,13 @@ import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
-import { smartApiRouter } from './smartapiRoutes.ts';
-import { optionsRouter } from './optionsRoutes.ts';
-import { marketRouter } from './marketRoutes.ts';
-import { bmpRouter } from './bmpRoutes.ts';
-import { patternRouter } from './patternRoutes.ts';
-import { newsRouter } from './newsRoutes.ts';
-import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
+import { smartApiRouter } from './_lib/smartapiRoutes.ts';
+import { optionsRouter } from './_lib/optionsRoutes.ts';
+import { marketRouter } from './_lib/marketRoutes.ts';
+import { bmpRouter } from './_lib/bmpRoutes.ts';
+import { patternRouter } from './_lib/patternRoutes.ts';
+import { newsRouter } from './_lib/newsRoutes.ts';
+import { getTop1000Universe, isSymbolInTop1000 } from './_lib/top1000Universe.ts';
 import {
   buildScreenerCsv,
   computeUniverseBreadth,

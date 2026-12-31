@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response } from 'express';
-import { getScreenerCache } from './index.ts';
+import { getScreenerCache } from '../index.ts';
 import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
 import { fetchYahooChartRaw } from './marketRoutes.ts';
 import { resolveQuotesAndTrends } from './directionGateService.ts';
@@ -13,7 +13,7 @@ import {
 import {
   alignExpectedPctBand,
   evaluatePriceTrendAlignment,
-} from '../src/lib/directionAlignment.ts';
+} from '../../src/lib/directionAlignment.ts';
 import {
   buildCatalystHistoryRecord,
   computeCatalystHistoryStats,
@@ -21,16 +21,16 @@ import {
   upgradePendingRecordWindow,
   type CatalystHistoryRecord,
   type OhlcDailyBar,
-} from '../src/lib/catalystHistoryEngine.ts';
-import { resolveEventSeverityWindow } from '../src/lib/quantEngine.ts';
-import type { ScreenerStock } from '../src/lib/screenerEngine.ts';
+} from '../../src/lib/catalystHistoryEngine.ts';
+import { resolveEventSeverityWindow } from '../../src/lib/quantEngine.ts';
+import type { ScreenerStock } from '../../src/lib/screenerEngine.ts';
 import type {
   ForecastHorizon,
   ImpactDirection,
   NewsIntelligenceEvent,
   SourceReference,
   VerificationStatus,
-} from '../src/types/market.ts';
+} from '../../src/types/market.ts';
 
 const NEWS_CACHE_DIR = path.resolve(process.cwd(), '.cache', 'news');
 const NEWS_CACHE_FILE = path.join(NEWS_CACHE_DIR, 'live-catalysts.json');

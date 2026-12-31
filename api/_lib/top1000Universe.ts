@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getScreenerCache } from './index.ts';
+import { getScreenerCache } from '../index.ts';
 import {
   buildTop1000Universe,
   normalizeEquitySymbol,
   parseIndexConstituentCsv,
   type Top1000Constituent,
-} from '../src/lib/top1000Builder.ts';
+} from '../../src/lib/top1000Builder.ts';
 
 const UNIVERSE_CACHE_DIR = path.resolve(process.cwd(), '.cache', 'universe');
 const UNIVERSE_CACHE_FILE = path.join(UNIVERSE_CACHE_DIR, 'top1000-nse.json');

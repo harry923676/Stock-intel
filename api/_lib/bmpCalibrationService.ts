@@ -4,8 +4,8 @@ import {
   toCalibrationSummary,
   trainWalkForwardCalibration,
   type CalibratorCandle,
-} from '../src/lib/bmpCalibrator.ts';
-import type { BmpCalibrationArtifact, BmpCalibrationSummary } from '../src/types/bmp.ts';
+} from '../../src/lib/bmpCalibrator.ts';
+import type { BmpCalibrationArtifact, BmpCalibrationSummary } from '../../src/types/bmp.ts';
 
 const BMP_CACHE_DIR = path.resolve(process.cwd(), '.cache', 'bmp');
 const MODEL_FILE = path.join(BMP_CACHE_DIR, 'calibrated-model.json');
