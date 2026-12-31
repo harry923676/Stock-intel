@@ -184,7 +184,7 @@ function LikelihoodBar({
   const p = Math.max(0, Math.min(100, plusPct ?? 0));
   const m = Math.max(0, Math.min(100, minusPct ?? 0));
   const tooltip = basis && basis.length > 0
-    ? `${horizonSessions ?? 3}D ${calibrated ? 'ML-calibrated intraday touch' : 'fresh-price'} basis (from current close):\n• ${basis.join('\n• ')}`
+    ? `${horizonSessions ?? 10}D ${calibrated ? 'ML-calibrated intraday touch' : 'fresh-price'} basis (from current close):\n• ${basis.join('\n• ')}`
     : calibrated
       ? 'Walk-forward ML-calibrated intraday high/low touch probability'
       : 'Fresh-price heuristic volatility/technical estimate';
@@ -203,7 +203,7 @@ function LikelihoodBar({
         </div>
       </div>
       <div className="text-[9px] font-mono text-[var(--e6-muted)]">
-        {calibrated ? 'ML Touch' : 'Fresh from LTP'} · {horizonSessions ?? 3}D
+        {calibrated ? 'ML Touch' : 'Fresh from LTP'} · {horizonSessions ?? 10}D
       </div>
     </div>
   );
@@ -220,7 +220,7 @@ export function BigMovePredictorView({
   const [subsection, setSubsection] = useState<BmpSubsectionId>('dashboard');
   const [settings, setSettings] = useState<BmpScannerSettings>(DEFAULT_BMP_SETTINGS);
   const [target, setTarget] = useState<BmpTargetId>('TARGET_A_BULLISH_CLOSE');
-  const [horizonSessions, setHorizonSessions] = useState<number>(3);
+  const [horizonSessions, setHorizonSessions] = useState<number>(10);
   const [includeAiCatalysts, setIncludeAiCatalysts] = useState<boolean>(true);
 
   // Live IST clock
@@ -622,7 +622,7 @@ export function BigMovePredictorView({
     triggerBrowserDownload(`bmp_scan_${clock.istDateIso}.csv`, csv, 'text/csv;charset=utf-8');
   };
 
-  const activeCalHorizon = calibration?.horizons[String(horizonSessions)] ?? calibration?.horizons['3'] ?? null;
+  const activeCalHorizon = calibration?.horizons[String(horizonSessions)] ?? calibration?.horizons['5'] ?? calibration?.horizons['10'] ?? (calibration ? Object.values(calibration.horizons)[0] ?? null : null);
   const isCalValidated = calibration?.status === 'VALIDATED';
 
   const handleExportJson = () => {
@@ -747,7 +747,7 @@ export function BigMovePredictorView({
             </div>
             <div className="flex items-center gap-1">
               <span className="text-[11px] font-medium text-[var(--e6-muted)] mr-0.5">Horizon:</span>
-              {[1, 3, 5].map((d) => (
+              {[5, 10, 18, 28].map((d) => (
                 <button
                   key={d}
                   type="button"

@@ -29,7 +29,7 @@ export function getActiveCalibration(): BmpCalibrationArtifact | null {
       if (fs.existsSync(MODEL_FILE)) {
         const raw = fs.readFileSync(MODEL_FILE, 'utf8');
         const parsed = JSON.parse(raw) as BmpCalibrationArtifact;
-        if (parsed && parsed.version && parsed.horizons && parsed.horizons['3']) {
+        if (parsed && parsed.version && parsed.horizons && Object.keys(parsed.horizons).length > 0) {
           activeArtifact = parsed;
         }
       }
@@ -120,7 +120,7 @@ export function trainAndPersistCalibration(options?: {
 
   const artifact = trainWalkForwardCalibration(series, {
     targetPct: options?.targetPct ?? 10,
-    horizons: options?.horizons ?? [1, 3, 5],
+    horizons: options?.horizons ?? [5, 10, 18, 28],
     step: options?.step ?? 2,
   });
 

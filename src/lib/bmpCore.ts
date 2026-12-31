@@ -1291,7 +1291,7 @@ export function estimateBigMoveLikelihood(
   input: LikelihoodEstimatorInput
 ): LikelihoodEstimatorResult {
   const target = input.targetPct ?? 10;
-  const horizon = Math.max(1, Math.min(10, input.horizonSessions ?? 3));
+  const horizon = Math.max(1, Math.min(28, input.horizonSessions ?? 10));
   const minGateScore = input.minGateScore ?? 52;
   const basis: string[] = [];
 

@@ -8,7 +8,10 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import type { CatalystHistoryRecord } from './catalystHistoryEngine';
+import {
+  upgradePendingRecordWindow,
+  type CatalystHistoryRecord,
+} from './catalystHistoryEngine';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
 function splitRecordPayload(rec: CatalystHistoryRecord): {
@@ -45,6 +48,9 @@ function splitRecordPayload(rec: CatalystHistoryRecord): {
     targetHitDate: rec.targetHitDate,
     daysToHit: rec.daysToHit,
     evaluatedAt: rec.evaluatedAt,
+    effectiveTimeframeSessions: rec.timeframeSessions,
+    effectiveHorizon: rec.horizon.slice(0, 60),
+    upgradedFromSessions: rec.upgradedFromSessions ?? null,
   };
   return {
     predictionJson: JSON.stringify(predictionPart).slice(0, 8000),
@@ -72,8 +78,11 @@ export async function loadCatalystHistoryCloud(
       const data = d.data();
       try {
         const pred = JSON.parse(String(data.predictionJson || '{}')) as Partial<CatalystHistoryRecord>;
-        const out = JSON.parse(String(data.outcomeJson || '{}')) as Partial<CatalystHistoryRecord>;
-        items.push({
+        const out = JSON.parse(String(data.outcomeJson || '{}')) as Partial<CatalystHistoryRecord> & {
+          effectiveTimeframeSessions?: number;
+          effectiveHorizon?: string;
+        };
+        const rawRec: CatalystHistoryRecord = {
           id: String(data.id || d.id),
           symbol: String(data.symbol || ''),
           issuedAt: String(data.issuedAt || ''),
@@ -100,8 +109,10 @@ export async function loadCatalystHistoryCloud(
           targetPriceHigh: Number(pred.targetPriceHigh ?? 0),
           targetPointsLow: Number(pred.targetPointsLow ?? 0),
           targetPointsHigh: Number(pred.targetPointsHigh ?? 0),
-          horizon: String(pred.horizon || '1 to 3 trading sessions'),
-          timeframeSessions: Number(pred.timeframeSessions ?? 3),
+          horizon: String(out.effectiveHorizon || pred.horizon || '5 trading sessions'),
+          timeframeSessions: Number(out.effectiveTimeframeSessions ?? pred.timeframeSessions ?? 5),
+          upgradedFromSessions:
+            typeof out.upgradedFromSessions === 'number' ? out.upgradedFromSessions : null,
           fullBandHit: Boolean(out.fullBandHit),
           sessionsObserved: Number(out.sessionsObserved ?? 0),
           peakHigh: typeof out.peakHigh === 'number' ? out.peakHigh : null,
@@ -114,7 +125,8 @@ export async function loadCatalystHistoryCloud(
           targetHitDate: typeof out.targetHitDate === 'string' ? out.targetHitDate : null,
           daysToHit: typeof out.daysToHit === 'number' ? out.daysToHit : null,
           evaluatedAt: typeof out.evaluatedAt === 'string' ? out.evaluatedAt : null,
-        });
+        };
+        items.push(upgradePendingRecordWindow(rawRec).record);
       } catch {
         // Skip malformed legacy doc
       }

@@ -69,7 +69,11 @@ export type BmpImpactHorizon =
   | 'Upcoming trading session'
   | 'Next 1–3 trading sessions'
   | 'Next 3–5 trading sessions'
+  | 'Next 5 trading sessions'
   | 'Next 5–10 trading sessions'
+  | 'Next 10 trading sessions'
+  | 'Next 18 trading sessions'
+  | 'Next 28 trading sessions'
   | 'Event-date dependent'
   | 'Timing uncertain';
 

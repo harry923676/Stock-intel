@@ -1138,6 +1138,7 @@ export default function App() {
       const json = (await resp.json()) as {
         checked?: number;
         newlyEvaluated?: number;
+        upgradedCount?: number;
         records?: CatalystHistoryRecord[];
         updatedAt?: string;
         error?: string;
@@ -1147,8 +1148,12 @@ export default function App() {
         setCatalystHistory(json.records);
       }
       if (json.updatedAt) setHistoryUpdatedAt(json.updatedAt);
+      const upgradeNote =
+        (json.upgradedCount ?? 0) > 0
+          ? ` · ${json.upgradedCount} pending call(s) upgraded to 5–28d severity window`
+          : '';
       setHistoryVerifyMessage(
-        `Checked ${json.checked ?? 0} pending call(s) against daily NSE/BSE high/low candles · ${json.newlyEvaluated ?? 0} newly finalized.`
+        `Checked ${json.checked ?? 0} pending call(s) against daily NSE/BSE high/low candles · ${json.newlyEvaluated ?? 0} newly finalized${upgradeNote}.`
       );
     } catch (err) {
       setHistoryVerifyMessage(

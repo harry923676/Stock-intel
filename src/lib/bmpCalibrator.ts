@@ -779,14 +779,22 @@ export function predictCalibratedTouchProbs(
   horizonSessions: number,
   features: number[]
 ): { probPlusPct: number; probMinusPct: number; horizonUsed: number } {
-  const key = artifact.horizons[String(horizonSessions)]
-    ? String(horizonSessions)
-    : horizonSessions <= 1
-    ? '1'
-    : horizonSessions >= 5
-    ? '5'
-    : '3';
-  const hModel = artifact.horizons[key] ?? Object.values(artifact.horizons)[0];
+  const keys = Object.keys(artifact.horizons);
+  let hModel = artifact.horizons[String(horizonSessions)];
+  if (!hModel && keys.length > 0) {
+    let bestKey = keys[0];
+    let bestDist = Infinity;
+    for (const k of keys) {
+      const n = Number(k);
+      if (!Number.isFinite(n)) continue;
+      const dist = Math.abs(n - horizonSessions);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestKey = k;
+      }
+    }
+    hModel = artifact.horizons[bestKey];
+  }
   const pUp = scoreLogisticModel(hModel.upside, features) * 100;
   const pDown = scoreLogisticModel(hModel.downside, features) * 100;
   return {

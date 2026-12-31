@@ -1,5 +1,6 @@
 import type {
   AbsoluteSeverity,
+  ForecastHorizon,
   NewsIntelligenceEvent,
   ScenarioCase,
   SourceReference,
@@ -15,6 +16,54 @@ export function classifyAbsoluteSeverity(absMovePct: number): AbsoluteSeverity {
   if (v < 15) return 'High';
   if (v < 25) return 'Very High';
   return 'Extreme';
+}
+
+export const SEVERITY_SESSION_TIERS = [5, 10, 18, 28] as const;
+
+/**
+ * Maps an absolute severity tier to the corresponding NSE trading session window:
+ * Minimal / Low -> 5, Moderate -> 10, High -> 18, Very High / Extreme -> 28.
+ */
+export function getSessionsForSeverityTier(severity: AbsoluteSeverity): 5 | 10 | 18 | 28 {
+  switch (severity) {
+    case 'Minimal':
+    case 'Low':
+      return 5;
+    case 'Moderate':
+      return 10;
+    case 'High':
+      return 18;
+    case 'Very High':
+    case 'Extreme':
+      return 28;
+  }
+}
+
+export function resolveSeverityTradingSessions(absMovePct: number): {
+  severity: AbsoluteSeverity;
+  sessions: 5 | 10 | 18 | 28;
+  horizon: ForecastHorizon;
+} {
+  const safeAbs = Number.isFinite(absMovePct) ? Math.abs(absMovePct) : 0;
+  const severity = classifyAbsoluteSeverity(safeAbs);
+  const sessions = getSessionsForSeverityTier(severity);
+  const horizon: ForecastHorizon = `${sessions} trading sessions` as ForecastHorizon;
+  return { severity, sessions, horizon };
+}
+
+export function resolveEventSeverityWindow(
+  pctLow: number | null | undefined,
+  pctHigh: number | null | undefined
+): {
+  severity: AbsoluteSeverity;
+  sessions: 5 | 10 | 18 | 28;
+  horizon: ForecastHorizon;
+} {
+  const maxAbs = Math.max(
+    typeof pctLow === 'number' && Number.isFinite(pctLow) ? Math.abs(pctLow) : 0,
+    typeof pctHigh === 'number' && Number.isFinite(pctHigh) ? Math.abs(pctHigh) : 0
+  );
+  return resolveSeverityTradingSessions(maxAbs);
 }
 
 export function classifyImpactScore(score: number): string {

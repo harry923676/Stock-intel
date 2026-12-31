@@ -18,9 +18,11 @@ import {
   buildCatalystHistoryRecord,
   computeCatalystHistoryStats,
   evaluateCatalystOutcome,
+  upgradePendingRecordWindow,
   type CatalystHistoryRecord,
   type OhlcDailyBar,
 } from '../src/lib/catalystHistoryEngine.ts';
+import { resolveEventSeverityWindow } from '../src/lib/quantEngine.ts';
 import type { ScreenerStock } from '../src/lib/screenerEngine.ts';
 import type {
   ForecastHorizon,
@@ -366,7 +368,6 @@ function buildEventFromRss(
       ? 'Independently verified'
       : 'Partially verified';
 
-  const horizon: ForecastHorizon = '1 to 3 trading sessions';
   const baseScore = verificationStatus === 'Officially confirmed' ? 62 : isTier2 ? 52 : 38;
   const impactScore =
     direction === 'Positive' ? baseScore : direction === 'Negative' ? -baseScore : 0;
@@ -380,6 +381,8 @@ function buildEventFromRss(
     expectedPctLow = isTier1 ? -4.5 : -3.0;
     expectedPctHigh = -1.0;
   }
+  const severityWin = resolveEventSeverityWindow(expectedPctLow, expectedPctHigh);
+  const horizon: ForecastHorizon = severityWin.horizon;
 
   const src: SourceReference = {
     id: `rss-src-${match.symbol}-${idx}`,
@@ -665,6 +668,7 @@ async function applyServerDirectionAlignment(
 
     const isTier1 = ev.verificationStatus === 'Officially confirmed';
     const band = alignExpectedPctBand(check.effectiveDirection, 1.0, isTier1 ? 4.5 : 3.0);
+    const severityWin = resolveEventSeverityWindow(band.low, band.high);
     const price = hasQuote ? qt!.price : 0;
     const expectedPriceLow =
       price > 0 && band.low !== null ? Math.round(price * (1 + band.low / 100) * 100) / 100 : null;
@@ -697,6 +701,8 @@ async function applyServerDirectionAlignment(
       expectedPctHigh: band.high,
       expectedPriceLow,
       expectedPriceHigh,
+      horizon: severityWin.horizon,
+      peakImpactWindow: check.effectiveDirection === 'Neutral' ? null : severityWin.horizon,
       priceConfirmation: check.priceConfirmation,
       alignmentStatus: check.alignmentStatus,
       directionOverridden: check.directionOverridden,
@@ -905,15 +911,23 @@ async function fetchDailyOhlcForSymbol(symbol: string): Promise<OhlcDailyBar[]> 
 }
 
 newsRouter.get('/history', async (_req: Request, res: Response) => {
-  const [ledger, universe] = await Promise.all([
+  const [rawLedger, universe] = await Promise.all([
     Promise.resolve(readHistoryLedger()),
     getTop1000Universe(false).catch(() => null),
   ]);
+  let upgradedCount = 0;
+  const migrated = rawLedger.records.map((r) => {
+    const resUp = upgradePendingRecordWindow(r);
+    if (resUp.upgraded) upgradedCount += 1;
+    return resUp.record;
+  });
+  const ledger = upgradedCount > 0 ? writeHistoryLedger(migrated) : rawLedger;
   const filtered = universe
     ? ledger.records.filter((r) => isSymbolInTop1000(r.symbol, universe))
     : ledger.records;
   res.json({
     updatedAt: ledger.updatedAt,
+    upgradedCount,
     records: filtered,
     stats: computeCatalystHistoryStats(filtered),
     universeLimit: universe?.totalCount ?? 1000,
@@ -940,7 +954,8 @@ newsRouter.post('/history/record', async (req: Request, res: Response) => {
   const verifiedIncoming = await applyServerDirectionAlignment(rawObjects);
 
   for (const ev of verifiedIncoming) {
-    const candidate = buildCatalystHistoryRecord(ev, nowIso, 3);
+    // Severity-tiered 5..28 NSE trading sessions resolved automatically from expected move %
+    const candidate = buildCatalystHistoryRecord(ev, nowIso);
     if (!candidate) continue;
     // STRICT: hard-exclude any stock outside the Top 1000 Nifty / NSE universe
     if (!isSymbolInTop1000(candidate.symbol, universe)) continue;
@@ -950,14 +965,23 @@ newsRouter.post('/history/record', async (req: Request, res: Response) => {
     addedRecords.push(candidate);
   }
 
-  const cleanExisting = ledger.records.filter((r) => isSymbolInTop1000(r.symbol, universe));
+  let upgradedCount = 0;
+  const cleanExisting = ledger.records
+    .filter((r) => isSymbolInTop1000(r.symbol, universe))
+    .map((r) => {
+      const resUp = upgradePendingRecordWindow(r);
+      if (resUp.upgraded) upgradedCount += 1;
+      return resUp.record;
+    });
+
   const saved =
-    addedRecords.length > 0 || cleanExisting.length !== ledger.records.length
+    addedRecords.length > 0 || upgradedCount > 0 || cleanExisting.length !== ledger.records.length
       ? writeHistoryLedger([...addedRecords, ...cleanExisting])
       : ledger;
 
   res.json({
     added: addedRecords.length,
+    upgradedCount,
     total: saved.records.length,
     updatedAt: saved.updatedAt,
     records: saved.records,
@@ -968,6 +992,7 @@ newsRouter.post('/history/record', async (req: Request, res: Response) => {
 let inflightVerify: Promise<{
   checked: number;
   newlyEvaluated: number;
+  upgradedCount: number;
   updatedAt: string;
   records: CatalystHistoryRecord[];
   stats: ReturnType<typeof computeCatalystHistoryStats>;
@@ -979,9 +1004,16 @@ newsRouter.post('/history/verify', async (_req: Request, res: Response) => {
       inflightVerify = (async () => {
         const universe = await getTop1000Universe(false);
         const rawLedger = readHistoryLedger();
+        let upgradedCount = 0;
         const ledger = {
           ...rawLedger,
-          records: rawLedger.records.filter((r) => isSymbolInTop1000(r.symbol, universe)),
+          records: rawLedger.records
+            .filter((r) => isSymbolInTop1000(r.symbol, universe))
+            .map((r) => {
+              const resUp = upgradePendingRecordWindow(r);
+              if (resUp.upgraded) upgradedCount += 1;
+              return resUp.record;
+            }),
         };
         const pendingSymbols = Array.from(
           new Set(ledger.records.filter((r) => r.status === 'Pending').map((r) => r.symbol))
@@ -1014,11 +1046,12 @@ newsRouter.post('/history/verify', async (_req: Request, res: Response) => {
         });
 
         const saved =
-          checked > 0 ? writeHistoryLedger(updatedRecords) : ledger;
+          checked > 0 || upgradedCount > 0 ? writeHistoryLedger(updatedRecords) : ledger;
 
         return {
           checked,
           newlyEvaluated,
+          upgradedCount,
           updatedAt: saved.updatedAt,
           records: saved.records,
           stats: computeCatalystHistoryStats(saved.records),

@@ -301,7 +301,7 @@ export function BmpInvestigationPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold uppercase tracking-wide text-[var(--e6-ink)]">
-                Probability &amp; Score Breakdown ({candidate.horizonSessions ?? 3}-Session Horizon)
+                Probability &amp; Score Breakdown ({candidate.horizonSessions ?? 10}-Session Horizon)
               </h3>
               <p className="text-[11px] text-[var(--e6-muted)]">
                 {candidate.probabilityMethod === 'ML_CALIBRATED_LOGISTIC'

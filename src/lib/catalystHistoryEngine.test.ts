@@ -7,8 +7,10 @@ import {
   computeCatalystHistoryStats,
   evaluateCatalystOutcome,
   isEligibleForHistory,
+  upgradePendingRecordWindow,
   type OhlcDailyBar,
 } from './catalystHistoryEngine.ts';
+import { resolveSeverityTradingSessions } from './quantEngine.ts';
 import type { NewsIntelligenceEvent } from '../types/market.ts';
 
 function makeLiveEvent(overrides: Partial<NewsIntelligenceEvent> = {}): NewsIntelligenceEvent {
@@ -308,4 +310,49 @@ test('computeCatalystHistoryStats and buildCatalystHistoryCsv calculate metrics 
 
   const csv = buildCatalystHistoryCsv([miss]);
   assert.ok(csv.includes(`"'=FORMULA attack headline"`));
+});
+
+test('severity-tiered 5-28 trading sessions map accurately and upgrade pending legacy records only', () => {
+  assert.equal(resolveSeverityTradingSessions(1.5).sessions, 5);
+  assert.equal(resolveSeverityTradingSessions(4.5).sessions, 5);
+  assert.equal(resolveSeverityTradingSessions(7.5).sessions, 10);
+  assert.equal(resolveSeverityTradingSessions(12.0).sessions, 18);
+  assert.equal(resolveSeverityTradingSessions(16.0).sessions, 28);
+  assert.equal(resolveSeverityTradingSessions(26.0).sessions, 28);
+
+  const highRec = buildCatalystHistoryRecord(
+    makeLiveEvent({ expectedPctLow: 6, expectedPctHigh: 12 }),
+    '2026-12-31T09:00:00.000Z'
+  )!;
+  assert.equal(highRec.timeframeSessions, 18);
+  assert.equal(highRec.horizon, '18 trading sessions');
+
+  const critRec = buildCatalystHistoryRecord(
+    makeLiveEvent({ expectedPctLow: 10, expectedPctHigh: 18 }),
+    '2026-12-31T09:00:00.000Z'
+  )!;
+  assert.equal(critRec.timeframeSessions, 28);
+  assert.equal(critRec.horizon, '28 trading sessions');
+
+  const legacyPending = {
+    ...buildCatalystHistoryRecord(
+      makeLiveEvent({ expectedPctLow: 3, expectedPctHigh: 7 }),
+      '2026-12-31T09:00:00.000Z',
+      3
+    )!,
+  };
+  const upgraded = upgradePendingRecordWindow(legacyPending);
+  assert.equal(upgraded.upgraded, true);
+  assert.equal(upgraded.record.timeframeSessions, 10);
+  assert.equal(upgraded.record.horizon, '10 trading sessions');
+  assert.equal(upgraded.record.upgradedFromSessions, 3);
+
+  const legacySettled = {
+    ...legacyPending,
+    status: 'Evaluated' as const,
+    outcome: 'Wrong Direction' as const,
+  };
+  const untouched = upgradePendingRecordWindow(legacySettled);
+  assert.equal(untouched.upgraded, false);
+  assert.equal(untouched.record.timeframeSessions, 3);
 });

@@ -25,7 +25,7 @@ import {
   computeCatalystHistoryStats,
   type CatalystHistoryRecord,
 } from '../lib/catalystHistoryEngine';
-import { formatINR, formatSignedPct } from '../lib/quantEngine';
+import { formatINR, formatSignedPct, resolveEventSeverityWindow } from '../lib/quantEngine';
 import type { TimeZoneCode } from '../types/market';
 import { NewsTimestamp } from './ui/Helpers';
 
@@ -107,7 +107,8 @@ export function PerformanceView({
           </h1>
           <p className="mt-1 text-sm text-[var(--e6-ink-2)]">
             Immutable record of Price-Confirmed directional news catalysts verified against real
-            intraday high/low targets over 3 trading sessions.
+            intraday high/low targets over 5–28 trading sessions based on severity tier (Low 5 · Med
+            10 · High 18 · Crit 28).
           </p>
           <p className="mt-1 text-[11px] font-mono text-[var(--e6-muted)]">
             Stored on server disk
@@ -160,7 +161,7 @@ export function PerformanceView({
           {
             label: 'Directional Accuracy',
             value: stats.directionalAccuracyPct !== null ? `${stats.directionalAccuracyPct}%` : 'Pending',
-            sub: stats.evaluatedCount > 0 ? `${stats.targetHitCount + stats.directionRightCount} right` : '3-session rule',
+            sub: stats.evaluatedCount > 0 ? `${stats.targetHitCount + stats.directionRightCount} right` : '5–28d severity window',
           },
           {
             label: 'Avg. Days to Hit',
@@ -334,7 +335,9 @@ export function PerformanceView({
                           layout="stacked"
                         />
                         <div className="mt-0.5 text-[10px] font-mono text-[var(--e6-muted)]">
-                          Window: {r.timeframeSessions} sessions ({r.sessionsObserved} seen)
+                          {resolveEventSeverityWindow(r.predictedPctLow, r.predictedPctHigh).severity} ·{' '}
+                          {r.timeframeSessions} sessions ({r.sessionsObserved} seen)
+                          {r.upgradedFromSessions ? ` · from ${r.upgradedFromSessions}d` : ''}
                         </div>
                       </td>
 

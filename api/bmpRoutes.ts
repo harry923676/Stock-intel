@@ -214,7 +214,11 @@ const VALID_HORIZONS: ReadonlySet<string> = new Set([
   'Upcoming trading session',
   'Next 1–3 trading sessions',
   'Next 3–5 trading sessions',
+  'Next 5 trading sessions',
   'Next 5–10 trading sessions',
+  'Next 10 trading sessions',
+  'Next 18 trading sessions',
+  'Next 28 trading sessions',
   'Event-date dependent',
   'Timing uncertain',
 ]);
@@ -236,11 +240,15 @@ const settingsSchema = z.object({
       'Upcoming trading session',
       'Next 1–3 trading sessions',
       'Next 3–5 trading sessions',
+      'Next 5 trading sessions',
       'Next 5–10 trading sessions',
+      'Next 10 trading sessions',
+      'Next 18 trading sessions',
+      'Next 28 trading sessions',
       'Event-date dependent',
       'Timing uncertain',
     ])
-    .default('Upcoming trading session'),
+    .default('Next 10 trading sessions'),
   requireVerifiedEvidence: z.boolean().default(true),
   excludeAlreadyMoved: z.boolean().default(true),
   excludeUnresolvedCorporateActions: z.boolean().default(true),
@@ -264,7 +272,7 @@ const scanBodySchema = z.object({
     ])
     .default('TARGET_A_BULLISH_CLOSE'),
   includeAiCatalysts: z.boolean().default(true),
-  horizonSessions: z.number().int().min(1).max(10).default(3),
+  horizonSessions: z.number().int().min(1).max(28).default(10),
 });
 
 const analyzeBodySchema = z.object({
@@ -519,7 +527,7 @@ bmpRouter.post('/calibration/train', (req: Request, res: Response) => {
   try {
     const artifact = trainAndPersistCalibration({
       targetPct: parsed.data.targetPct ?? 10,
-      horizons: [1, 3, 5],
+      horizons: [5, 10, 18, 28],
       step: parsed.data.step ?? 2,
     });
     const calibration = getCalibrationSummary();
@@ -898,7 +906,16 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
         gateStatus: baseEst.gateStatus,
         gateReason: baseEst.gateReason,
         expectedMoveRange: baseEst.expectedMoveRange,
-        expectedImpactHorizon: horizonSessions <= 1 ? 'Upcoming trading session' : 'Next 1–3 trading sessions',
+        expectedImpactHorizon:
+          horizonSessions <= 1
+            ? 'Upcoming trading session'
+            : horizonSessions <= 5
+            ? 'Next 5 trading sessions'
+            : horizonSessions <= 10
+            ? 'Next 10 trading sessions'
+            : horizonSessions <= 18
+            ? 'Next 18 trading sessions'
+            : 'Next 28 trading sessions',
         liquidityStatus: liqCheck.status,
         priceBandPct: null,
         evidenceQuality: 'NO_CATALYST',
@@ -1445,7 +1462,7 @@ STRICT ANTI-HALLUCINATION RULES:
   "strongestCounterarguments": ["string"],
   "invalidationConditions": ["string"],
   "missingInformation": ["string"],
-  "expectedHorizon": "Upcoming trading session" | "Next 1–3 trading sessions" | "Next 3–5 trading sessions" | "Next 5–10 trading sessions" | "Event-date dependent" | "Timing uncertain",
+  "expectedHorizon": "Upcoming trading session" | "Next 5 trading sessions" | "Next 10 trading sessions" | "Next 18 trading sessions" | "Next 28 trading sessions" | "Event-date dependent" | "Timing uncertain",
   "stillEligibleAdvanceAlert": true | false
 }`;
 

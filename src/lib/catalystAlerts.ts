@@ -3,6 +3,7 @@ import type {
   NewsIntelligenceEvent,
   VerificationStatus,
 } from '../types/market';
+import { resolveEventSeverityWindow } from './quantEngine';
 
 export const CATALYST_ALERT_POLL_MS = 5 * 60 * 1000;
 export const MAX_SEEN_ALERT_KEYS = 200;
@@ -35,6 +36,8 @@ export interface CatalystAlertItem {
   detectedAt: string;
   read: boolean;
   isTest?: boolean;
+  horizon?: string;
+  timeframeSessions?: number;
 }
 
 export type BrowserNotificationPermission = 'granted' | 'denied' | 'default' | 'unsupported';
@@ -102,6 +105,7 @@ export function detectNewCatalystAlerts(
     appendedKeys.push(key);
 
     if (!isBaselineInit) {
+      const severityWin = resolveEventSeverityWindow(ev.expectedPctLow, ev.expectedPctHigh);
       newAlerts.push({
         key,
         eventId: ev.id,
@@ -113,6 +117,8 @@ export function detectNewCatalystAlerts(
         publishedAt: ev.publishedAt,
         detectedAt: nowIso,
         read: false,
+        horizon: severityWin.horizon,
+        timeframeSessions: severityWin.sessions,
       });
     }
   }
@@ -232,7 +238,8 @@ export function sendBrowserCatalystNotification(
   if (typeof window === 'undefined' || !('Notification' in window)) return false;
   if (Notification.permission !== 'granted') return false;
   try {
-    const n = new Notification(`${item.symbol} · ${item.verificationStatus}`, {
+    const windowSuffix = item.timeframeSessions ? ` (up to ${item.timeframeSessions} sessions)` : '';
+    const n = new Notification(`${item.symbol} · ${item.verificationStatus}${windowSuffix}`, {
       body: item.headline,
       tag: item.key,
     });

@@ -274,8 +274,13 @@ export function CatalystAlertsButton({
                     <p className="mt-0.5 text-xs text-[var(--e6-ink-2)] line-clamp-2 leading-snug">
                       {item.headline}
                     </p>
-                    <div className="mt-1 text-[10px]">
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[10px]">
                       <NewsTimestamp publishedAt={item.publishedAt} timeZone={timeZone} />
+                      {item.timeframeSessions ? (
+                        <span className="font-mono text-[var(--e6-muted)] whitespace-nowrap">
+                          {item.timeframeSessions} sessions
+                        </span>
+                      ) : null}
                     </div>
                   </button>
                 ))}
@@ -331,6 +336,14 @@ export function CatalystToastStack({
               >
                 {item.verificationStatus}
               </span>
+              {item.timeframeSessions ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono text-[var(--e6-muted)]">
+                    {item.timeframeSessions}D window
+                  </span>
+                </>
+              ) : null}
               {item.isTest && (
                 <>
                   <span aria-hidden="true">·</span>

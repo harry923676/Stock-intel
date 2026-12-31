@@ -1,5 +1,5 @@
 import type { NewsIntelligenceEvent, VerificationStatus } from '../types/market.ts';
-import { escapeCsvCell } from './quantEngine.ts';
+import { escapeCsvCell, resolveEventSeverityWindow } from './quantEngine.ts';
 
 export type CatalystHistoryDirection = 'Positive' | 'Negative';
 export type CatalystHistoryStatus = 'Pending' | 'Evaluated';
@@ -38,7 +38,8 @@ export interface CatalystHistoryRecord {
   targetPointsLow: number; // signed ₹ move low bound
   targetPointsHigh: number; // signed ₹ move high bound
   horizon: string;
-  timeframeSessions: number; // default 3 trading sessions
+  timeframeSessions: number; // severity-tiered 5..28 NSE trading sessions
+  upgradedFromSessions?: number | null; // set when legacy active pending records migrate from <5 sessions
 
   // Mutable outcome verification fields (updated strictly from real OHLC candles)
   status: CatalystHistoryStatus;
@@ -146,7 +147,7 @@ export function isEligibleForHistory(event: NewsIntelligenceEvent): boolean {
 export function buildCatalystHistoryRecord(
   event: NewsIntelligenceEvent,
   nowIso: string = new Date().toISOString(),
-  timeframeSessions = 3
+  timeframeSessions?: number
 ): CatalystHistoryRecord | null {
   if (!isEligibleForHistory(event)) return null;
 
@@ -161,6 +162,12 @@ export function buildCatalystHistoryRecord(
   const targetPriceHigh = round2(entry * (1 + predictedPctHigh / 100));
   const targetPointsLow = round2(targetPriceLow - entry);
   const targetPointsHigh = round2(targetPriceHigh - entry);
+
+  const severityWin = resolveEventSeverityWindow(predictedPctLow, predictedPctHigh);
+  const resolvedSessions =
+    typeof timeframeSessions === 'number' && Number.isFinite(timeframeSessions)
+      ? Math.max(1, Math.min(28, Math.round(timeframeSessions)))
+      : severityWin.sessions;
 
   const primarySrc = event.sources[0];
   const issuedAt = event.publishedAt || nowIso;
@@ -184,8 +191,12 @@ export function buildCatalystHistoryRecord(
     targetPriceHigh,
     targetPointsLow,
     targetPointsHigh,
-    horizon: event.horizon || `${timeframeSessions} trading sessions`,
-    timeframeSessions: Math.max(1, Math.min(10, Math.round(timeframeSessions))),
+    horizon:
+      typeof timeframeSessions === 'number'
+        ? `${resolvedSessions} trading sessions`
+        : severityWin.horizon,
+    timeframeSessions: resolvedSessions,
+    upgradedFromSessions: null,
     status: 'Pending',
     outcome: 'Pending',
     fullBandHit: false,
@@ -201,6 +212,33 @@ export function buildCatalystHistoryRecord(
     daysToHit: null,
     evaluatedAt: null,
     lastCheckedAt: null,
+  };
+}
+
+/**
+ * Upgrades an active Pending record from the legacy 3-session rule (< 5 sessions)
+ * to its severity-tiered 5..28 NSE trading session window.
+ * Already Evaluated records remain strictly immutable.
+ */
+export function upgradePendingRecordWindow(
+  record: CatalystHistoryRecord
+): { record: CatalystHistoryRecord; upgraded: boolean } {
+  if (record.status === 'Evaluated') {
+    return { record, upgraded: false };
+  }
+  const currentSessions = Number(record.timeframeSessions || 0);
+  if (currentSessions >= 5 && currentSessions <= 28) {
+    return { record, upgraded: false };
+  }
+  const severityWin = resolveEventSeverityWindow(record.predictedPctLow, record.predictedPctHigh);
+  return {
+    record: {
+      ...record,
+      upgradedFromSessions: record.upgradedFromSessions ?? (currentSessions > 0 ? currentSessions : 3),
+      timeframeSessions: severityWin.sessions,
+      horizon: severityWin.horizon,
+    },
+    upgraded: true,
   };
 }
 
