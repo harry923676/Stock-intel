@@ -8,6 +8,7 @@ import { marketRouter } from './marketRoutes.ts';
 import { bmpRouter } from './bmpRoutes.ts';
 import { patternRouter } from './patternRoutes.ts';
 import { newsRouter } from './newsRoutes.ts';
+import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
 import {
   buildScreenerCsv,
   computeUniverseBreadth,
@@ -346,11 +347,36 @@ app.get('/api/health', (_req: Request, res: Response) => {
   });
 });
 
+app.get('/api/screener/universe', async (req: Request, res: Response) => {
+  try {
+    const force = req.query.refresh === '1';
+    const universe = await getTop1000Universe(force);
+    res.json({
+      totalCount: universe.totalCount,
+      officialCount: universe.officialCount,
+      topUpCount: universe.topUpCount,
+      officialSource: universe.officialSource,
+      updatedAt: universe.updatedAt,
+      symbols: universe.symbols,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to load Top 1000 universe.';
+    res.status(502).json({ error: message });
+  }
+});
+
 app.get('/api/screener/status', async (req: Request, res: Response) => {
   try {
     const force = req.query.refresh === '1';
-    const cache = await getScreenerCache(force);
-    res.json(cache.status);
+    const [cache, universe] = await Promise.all([
+      getScreenerCache(force),
+      getTop1000Universe(force),
+    ]);
+    res.json({
+      ...cache.status,
+      universeLimit: universe.totalCount,
+      universeSource: universe.officialSource,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unable to load exchange data.';
     res.status(502).json({ error: message });
@@ -360,7 +386,10 @@ app.get('/api/screener/status', async (req: Request, res: Response) => {
 app.get('/api/screener/stocks', async (req: Request, res: Response) => {
   try {
     const force = req.query.refresh === '1';
-    const cache = await getScreenerCache(force);
+    const [cache, universe] = await Promise.all([
+      getScreenerCache(force),
+      getTop1000Universe(force),
+    ]);
     if (!cache.status.ready) {
       res.status(503).json({
         error: 'Exchange archives are temporarily unavailable. Please try refreshing.',
@@ -368,11 +397,18 @@ app.get('/api/screener/stocks', async (req: Request, res: Response) => {
       });
       return;
     }
+    const topStocks = cache.stocks.filter((s) => isSymbolInTop1000(s.symbol, universe));
     const query = buildQueryFromReq(req);
-    const result = filterAndSortStocks(cache.stocks, query);
+    const result = filterAndSortStocks(topStocks, query);
     res.json({
       ...result,
-      status: cache.status,
+      status: {
+        ...cache.status,
+        counts: computeUniverseCounts(topStocks),
+        totalUnique: topStocks.length,
+        universeLimit: universe.totalCount,
+        universeSource: universe.officialSource,
+      },
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to screen stocks.';
@@ -382,19 +418,23 @@ app.get('/api/screener/stocks', async (req: Request, res: Response) => {
 
 app.get('/api/screener/export', async (req: Request, res: Response) => {
   try {
-    const cache = await getScreenerCache(false);
+    const [cache, universe] = await Promise.all([
+      getScreenerCache(false),
+      getTop1000Universe(false),
+    ]);
     if (!cache.status.ready) {
       res.status(503).json({ error: 'Exchange archives are not ready yet.' });
       return;
     }
-    const query = { ...buildQueryFromReq(req), page: 1, limit: 10000 };
-    const allMatched = filterAndSortStocks(cache.stocks, {
+    const topStocks = cache.stocks.filter((s) => isSymbolInTop1000(s.symbol, universe));
+    const query = { ...buildQueryFromReq(req), page: 1, limit: 1000 };
+    const allMatched = filterAndSortStocks(topStocks, {
       ...query,
       limit: 200,
     });
     const rows: ScreenerStock[] = [...allMatched.items];
-    for (let p = 2; p <= allMatched.totalPages && rows.length < 10000; p++) {
-      const nextPage = filterAndSortStocks(cache.stocks, { ...query, page: p, limit: 200 });
+    for (let p = 2; p <= allMatched.totalPages && rows.length < 1000; p++) {
+      const nextPage = filterAndSortStocks(topStocks, { ...query, page: p, limit: 200 });
       rows.push(...nextPage.items);
     }
     const csv = buildScreenerCsv(rows);
@@ -402,7 +442,7 @@ app.get('/api/screener/export', async (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="stockintel-nse-bse-${dateStamp}.csv"`
+      `attachment; filename="stockintel-top1000-nse-${dateStamp}.csv"`
     );
     res.send(csv);
   } catch (err) {
@@ -418,10 +458,15 @@ app.get('/api/screener/stock/:key', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'Invalid stock identifier.' });
       return;
     }
-    const cache = await getScreenerCache(false);
+    const [cache, universe] = await Promise.all([
+      getScreenerCache(false),
+      getTop1000Universe(false),
+    ]);
     const stock = cache.byKey.get(rawKey);
-    if (!stock) {
-      res.status(404).json({ error: `Stock "${rawKey}" not found in latest NSE/BSE archives.` });
+    if (!stock || !isSymbolInTop1000(stock.symbol, universe)) {
+      res.status(404).json({
+        error: `Stock "${rawKey}" is outside the Top 1000 Nifty / NSE universe and is excluded from analysis.`,
+      });
       return;
     }
     res.json({ stock, status: cache.status });
@@ -438,11 +483,16 @@ app.post('/api/screener/quotes', async (req: Request, res: Response) => {
     return;
   }
   try {
-    const cache = await getScreenerCache(false);
+    const [cache, universe] = await Promise.all([
+      getScreenerCache(false),
+      getTop1000Universe(false),
+    ]);
     const quotes: Record<string, ScreenerStock> = {};
     for (const sym of parsed.data.symbols) {
       const hit = cache.byKey.get(sym.toUpperCase());
-      if (hit) quotes[sym.toUpperCase()] = hit;
+      if (hit && isSymbolInTop1000(hit.symbol, universe)) {
+        quotes[sym.toUpperCase()] = hit;
+      }
     }
     res.json({ quotes, nseDate: cache.status.nseDate, bseDate: cache.status.bseDate });
   } catch (err) {

@@ -176,7 +176,7 @@ export function NewsDeskView({
             News Intelligence Desk
           </h1>
           <p className="mt-1 text-sm text-[var(--e6-ink-2)]">
-            Live NSE/BSE financial news reconciled with real exchange prices.
+            Live Top 1000 NSE financial news reconciled with real exchange prices.
             {catalystsUpdatedAt ? ` Updated ${new Date(catalystsUpdatedAt).toLocaleTimeString('en-IN')}.` : ''}
           </p>
         </div>

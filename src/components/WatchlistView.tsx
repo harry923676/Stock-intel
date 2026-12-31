@@ -365,7 +365,7 @@ export function WatchlistView({
                     onClick={onOpenScreener}
                     className="min-h-[38px] px-4 text-xs font-semibold rounded-lg border border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:border-[var(--e6-inlay)] cursor-pointer"
                   >
-                    Browse All NSE/BSE Stocks
+                    Browse Top 1000 NSE Stocks
                   </button>
                 )}
               </div>

@@ -90,7 +90,7 @@ interface PresetDef {
 }
 
 const PRESETS: PresetDef[] = [
-  { id: 'all', label: 'All Equities', patch: { ...DEFAULT_FILTERS } },
+  { id: 'all', label: 'Top 1000 NSE', patch: { ...DEFAULT_FILTERS } },
   {
     id: 'gainers',
     label: 'Top Gainers',
@@ -241,7 +241,7 @@ export function ScreenerView({
         });
         const json = await resp.json();
         if (!resp.ok) {
-          throw new Error(json.error || 'Failed to load NSE & BSE stock universe.');
+          throw new Error(json.error || 'Failed to load Top 1000 Nifty / NSE stock universe.');
         }
         setData(json as ScreenerResponse);
       } catch (err) {
@@ -584,7 +584,7 @@ export function ScreenerView({
               value={filters.search}
               onChange={(e) => updateFilter('search', e.target.value)}
               placeholder="Symbol, company, BSE code, ISIN"
-              aria-label="Search all NSE and BSE stocks"
+              aria-label="Search Top 1000 Nifty and NSE stocks"
               className="w-full min-h-[42px] pl-9 pr-3 text-sm e6-input placeholder:text-[var(--e6-faint)]"
             />
           </div>
@@ -816,7 +816,7 @@ export function ScreenerView({
               matching stocks
             </>
           ) : loading ? (
-            'Fetching official NSE & BSE exchange lists...'
+            'Fetching Top 1000 Nifty / NSE stock universe...'
           ) : (
             'No data loaded'
           )}

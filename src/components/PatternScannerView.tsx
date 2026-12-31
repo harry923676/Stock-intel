@@ -277,7 +277,7 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
         }
       }
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Unable to load NIFTY 500 pattern scanner.');
+      setLoadError(err instanceof Error ? err.message : 'Unable to load Top 1000 NSE pattern scanner.');
     } finally {
       setLoading(false);
     }
@@ -318,7 +318,7 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
       });
       const json = (await resp.json().catch(() => ({}))) as { job?: ScanJobStatus; error?: string };
       if (!resp.ok) {
-        throw new Error(json.error || 'Failed to launch NIFTY 500 scan.');
+        throw new Error(json.error || 'Failed to launch Top 1000 NSE scan.');
       }
       if (json.job) setJob(json.job);
     } catch (err) {
@@ -398,7 +398,7 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
     const preset: PatternScannerPreset = {
       id: `custom_${Date.now()}`,
       name: trimmed,
-      description: `Custom NIFTY 500 preset (${filters.dualVerifiedOnly ? 'Dual Verified' : 'All Engines'})`,
+      description: `Custom Top 1000 NSE preset (${filters.dualVerifiedOnly ? 'Dual Verified' : 'All Engines'})`,
       isBuiltIn: false,
       savedAt: new Date().toISOString(),
       config,
@@ -1210,12 +1210,12 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
               )}
             </div>
             <p className="text-xs sm:text-sm text-[var(--e6-muted)]">
-              Discover emerging bullish and bearish chart structures across the NIFTY 500.
+              Discover emerging bullish and bearish chart structures across the Top 1000 Nifty / NSE companies.
             </p>
             <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-[var(--e6-muted)] pt-0.5">
               <span>
-                Constituents: {summary?.totalConstituents ?? constituentMeta?.total ?? 500} (
-                {summary?.constituentSource ?? constituentMeta?.source ?? 'NSE NIFTY 500'})
+                Constituents: {summary?.totalConstituents ?? constituentMeta?.total ?? 1000} (
+                {summary?.constituentSource ?? constituentMeta?.source ?? 'Top 1000 NSE'})
               </span>
               {(summary?.constituentUpdatedAt || constituentMeta?.updatedAt) && (
                 <span>
@@ -1223,7 +1223,7 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
                 </span>
               )}
               {latestMarketDate && <span>OHLCV Freshness: {latestMarketDate}</span>}
-              {summary?.marketTrend && <span>NIFTY 500 Regime: {summary.marketTrend}</span>}
+              {summary?.marketTrend && <span>Market Regime: {summary.marketTrend}</span>}
             </div>
           </div>
 
@@ -1244,7 +1244,7 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
                 className="min-h-[38px] px-4 text-xs font-semibold e6-key flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>Scan NIFTY 500 Now</span>
+                <span>Scan Top 1000 Now</span>
               </button>
             )}
 
@@ -1339,7 +1339,7 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold flex items-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin text-[var(--e6-accent)]" />
-                Scanning NIFTY 500 constituents ({job.completed}/{job.total}) — {job.currentSymbol ?? '...'}
+                Scanning Top 1000 NSE constituents ({job.completed}/{job.total}) — {job.currentSymbol ?? '...'}
               </span>
               <span className="font-mono text-[11px] text-[var(--e6-muted)]">
                 {progressPct}% · Succeeded {job.succeeded} · Failed {job.failed}
@@ -1368,7 +1368,7 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
       {/* 12 Institutional Summary KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5">
         {[
-          { label: 'Total Constituents', val: summary?.totalConstituents ?? constituentMeta?.total ?? 500, sub: 'Official NIFTY 500' },
+          { label: 'Total Constituents', val: summary?.totalConstituents ?? constituentMeta?.total ?? 1000, sub: 'Top 1000 Nifty / NSE' },
           { label: 'Stocks Scanned', val: summary?.stocksScanned ?? 0, sub: `OK: ${summary?.stocksSucceeded ?? 0}` },
           { label: 'Double Tops', val: summary?.doubleTopsDetected ?? 0, sub: 'Bearish M-structures', tone: 'neg' },
           { label: 'Confirmed Breakdowns', val: summary?.confirmedBreakdowns ?? 0, sub: 'Active below neckline', tone: 'neg' },
@@ -1855,7 +1855,7 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
       {loading ? (
         <div className="e6-card p-10 text-center space-y-2">
           <Loader2 className="w-6 h-6 animate-spin mx-auto text-[var(--e6-accent)]" />
-          <div className="text-sm font-semibold">Loading NIFTY 500 Pattern Scanner...</div>
+          <div className="text-sm font-semibold">Loading Top 1000 NSE Pattern Scanner...</div>
         </div>
       ) : activeTab === 'EARLY_RADAR' ? (
         <div className="space-y-4">
@@ -2236,7 +2236,7 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
               <div className="max-h-[340px] overflow-y-auto thin-scroll space-y-2">
                 {alerts.filter((a) => !a.dismissed).length === 0 ? (
                   <div className="text-xs text-[var(--e6-muted)] p-3 e6-pocket">
-                    No active alerts recorded yet. Run a NIFTY 500 scan to capture trigger notifications.
+                    No active alerts recorded yet. Run a Top 1000 NSE scan to capture trigger notifications.
                   </div>
                 ) : (
                   alerts
@@ -2295,9 +2295,9 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
           {patterns.length === 0 && (
             <div className="e6-card p-6 text-center space-y-2">
               <AlertTriangle className="w-6 h-6 text-amber-500 mx-auto" />
-              <div className="text-sm font-semibold">No Cached NIFTY 500 Scan Found Yet</div>
+              <div className="text-sm font-semibold">No Cached Top 1000 NSE Scan Found Yet</div>
               <p className="text-xs text-[var(--e6-muted)] max-w-lg mx-auto">
-                Click "Scan NIFTY 500 Now" above to download 3-year adjusted OHLCV history across all NIFTY 500 constituents and detect verified Cup, Cup-with-Handle, and Double Top setups.
+                Click "Scan Top 1000 Now" above to download 3-year adjusted OHLCV history across all Top 1000 Nifty / NSE constituents and detect verified Cup, Cup-with-Handle, and Double Top setups.
               </p>
             </div>
           )}

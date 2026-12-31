@@ -38,6 +38,34 @@ import { StockAnalysisView } from './components/StockAnalysisView';
 import { WatchlistView } from './components/WatchlistView';
 import { BigMovePredictorView } from './components/bmp/BigMovePredictorView';
 import { PatternScannerView } from './components/PatternScannerView';
+import { CatalystAlertsButton, CatalystToastStack } from './components/CatalystAlertsUI';
+import {
+  CATALYST_ALERT_POLL_MS,
+  MAX_ALERT_HISTORY,
+  detectNewCatalystAlerts,
+  getNotificationPermission,
+  loadAlertHistory,
+  loadAlertPrefs,
+  loadSeenAlertKeys,
+  playCatalystChime,
+  requestBrowserNotificationPermission,
+  saveAlertHistory,
+  saveAlertPrefs,
+  saveSeenAlertKeys,
+  sendBrowserCatalystNotification,
+  type BrowserNotificationPermission,
+  type CatalystAlertItem,
+  type CatalystAlertPrefs,
+} from './lib/catalystAlerts';
+import {
+  buildCatalystHistoryId,
+  isEligibleForHistory,
+  type CatalystHistoryRecord,
+} from './lib/catalystHistoryEngine';
+import {
+  loadCatalystHistoryCloud,
+  syncCatalystHistoryToCloud,
+} from './lib/catalystHistoryCloudStore';
 import { useAuth } from './contexts/AuthContext';
 import {
   createWatchlistCloud,
@@ -123,6 +151,26 @@ export default function App() {
   const [catalystsLoading, setCatalystsLoading] = useState<boolean>(true);
   const [catalystsError, setCatalystsError] = useState<string | null>(null);
   const [catalystsUpdatedAt, setCatalystsUpdatedAt] = useState<string | null>(null);
+  const [alertPrefs, setAlertPrefs] = useState<CatalystAlertPrefs>(() => loadAlertPrefs());
+  const [alertPermission, setAlertPermission] = useState<BrowserNotificationPermission>(() =>
+    getNotificationPermission()
+  );
+  const [alertHistory, setAlertHistory] = useState<CatalystAlertItem[]>(() => loadAlertHistory());
+  const [activeToasts, setActiveToasts] = useState<CatalystAlertItem[]>([]);
+  const seenKeysRef = useRef<{ keys: string[]; initialized: boolean }>(loadSeenAlertKeys());
+  const alertPrefsRef = useRef<CatalystAlertPrefs>(alertPrefs);
+  const catalystsInflightRef = useRef<boolean>(false);
+  const [catalystHistory, setCatalystHistory] = useState<CatalystHistoryRecord[]>([]);
+  const [historyLoading, setHistoryLoading] = useState<boolean>(false);
+  const [historyVerifying, setHistoryVerifying] = useState<boolean>(false);
+  const [historyVerifyMessage, setHistoryVerifyMessage] = useState<string | null>(null);
+  const [historyUpdatedAt, setHistoryUpdatedAt] = useState<string | null>(null);
+  const [historyCloudSynced, setHistoryCloudSynced] = useState<boolean>(false);
+  const recordedHistoryIdsRef = useRef<Set<string>>(new Set());
+  const cloudHistoryMapRef = useRef<
+    Map<string, { status: string; outcome: string; lastCheckedAt: string | null }>
+  >(new Map());
+  const verifyInflightRef = useRef<boolean>(false);
   const [selectedEventId, setSelectedEventId] = useState<string>('');
   const [assistantSymbol, setAssistantSymbol] = useState<string>('');
   const [optionChainSymbol, setOptionChainSymbol] = useState<string>('NIFTY');
@@ -558,36 +606,167 @@ export default function App() {
     [watchlists]
   );
 
-  const fetchLiveCatalysts = useCallback(async (forceRefresh = false) => {
-    setCatalystsLoading(true);
-    setCatalystsError(null);
-    try {
-      const resp = await fetch(`/api/news/live-catalysts${forceRefresh ? '?refresh=1' : ''}`);
-      const json = (await resp.json()) as {
-        events?: NewsIntelligenceEvent[];
-        updatedAt?: string;
-        error?: string;
-      };
-      if (!resp.ok) {
-        throw new Error(json.error || `HTTP ${resp.status}`);
+  useEffect(() => {
+    alertPrefsRef.current = alertPrefs;
+    saveAlertPrefs(alertPrefs);
+  }, [alertPrefs]);
+
+  const dispatchCatalystAlerts = useCallback(
+    (items: CatalystAlertItem[]) => {
+      if (items.length === 0) return;
+      setAlertHistory((prev) => {
+        const next = [...items, ...prev].slice(0, MAX_ALERT_HISTORY);
+        saveAlertHistory(next);
+        return next;
+      });
+      setActiveToasts((prev) => [...items, ...prev].slice(0, 6));
+      if (alertPrefsRef.current.soundEnabled) {
+        playCatalystChime();
       }
-      const list = Array.isArray(json.events) ? json.events : [];
-      setRawLiveCatalysts(list);
-      if (json.updatedAt) setCatalystsUpdatedAt(json.updatedAt);
-      setSelectedEventId((prev) => (prev && list.some((e) => e.id === prev) ? prev : list[0]?.id ?? ''));
-      if (list.length === 0) {
-        setCatalystsError('No verified live catalysts returned right now. Try refreshing in a moment.');
+      // Show browser popups for up to 2 newest items at once to avoid desktop spam
+      for (const item of items.slice(0, 2)) {
+        sendBrowserCatalystNotification(item, (clicked) => {
+          if (!clicked.isTest && clicked.eventId) {
+            setSelectedEventId(clicked.eventId);
+            setView('analysis');
+          }
+        });
       }
-    } catch (err) {
-      setCatalystsError(err instanceof Error ? err.message : 'Unable to load live catalysts.');
-    } finally {
-      setCatalystsLoading(false);
-    }
-  }, []);
+    },
+    []
+  );
+
+  const fetchLiveCatalysts = useCallback(
+    async (forceRefresh = false, silent = false) => {
+      if (catalystsInflightRef.current) return;
+      catalystsInflightRef.current = true;
+      if (!silent) {
+        setCatalystsLoading(true);
+        setCatalystsError(null);
+      }
+      try {
+        const resp = await fetch(`/api/news/live-catalysts${forceRefresh ? '?refresh=1' : ''}`);
+        const json = (await resp.json()) as {
+          events?: NewsIntelligenceEvent[];
+          updatedAt?: string;
+          error?: string;
+        };
+        if (!resp.ok) {
+          throw new Error(json.error || `HTTP ${resp.status}`);
+        }
+        const list = Array.isArray(json.events) ? json.events : [];
+        setRawLiveCatalysts(list);
+        if (json.updatedAt) setCatalystsUpdatedAt(json.updatedAt);
+        setSelectedEventId((prev) =>
+          prev && list.some((e) => e.id === prev) ? prev : list[0]?.id ?? ''
+        );
+        if (list.length === 0 && !silent) {
+          setCatalystsError(
+            'No verified live catalysts returned right now. Try refreshing in a moment.'
+          );
+        }
+
+        if (list.length > 0 && alertPrefsRef.current.autoScanEnabled) {
+          const isBaselineInit = !seenKeysRef.current.initialized;
+          const result = detectNewCatalystAlerts(
+            list,
+            seenKeysRef.current.keys,
+            isBaselineInit
+          );
+          seenKeysRef.current = {
+            keys: result.updatedSeenKeys,
+            initialized: result.initialized,
+          };
+          saveSeenAlertKeys(result.updatedSeenKeys);
+          if (result.newAlerts.length > 0) {
+            dispatchCatalystAlerts(result.newAlerts);
+          }
+        }
+      } catch (err) {
+        if (!silent) {
+          setCatalystsError(err instanceof Error ? err.message : 'Unable to load live catalysts.');
+        }
+      } finally {
+        catalystsInflightRef.current = false;
+        if (!silent) {
+          setCatalystsLoading(false);
+        }
+      }
+    },
+    [dispatchCatalystAlerts]
+  );
 
   useEffect(() => {
-    void fetchLiveCatalysts(false);
+    void fetchLiveCatalysts(false, false);
   }, [fetchLiveCatalysts]);
+
+  // Automatic 5-minute background catalyst scan across all NSE/BSE stocks
+  useEffect(() => {
+    if (!alertPrefs.autoScanEnabled) return;
+    const id = window.setInterval(() => {
+      void fetchLiveCatalysts(false, true);
+    }, CATALYST_ALERT_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [alertPrefs.autoScanEnabled, fetchLiveCatalysts]);
+
+  const handleUpdateAlertPrefs = useCallback((patch: Partial<CatalystAlertPrefs>) => {
+    setAlertPrefs((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleRequestAlertPermission = useCallback(async () => {
+    const next = await requestBrowserNotificationPermission();
+    setAlertPermission(next);
+  }, []);
+
+  const handleTestCatalystAlert = useCallback(() => {
+    const sample = rawLiveCatalysts[0];
+    const nowIso = new Date().toISOString();
+    const testItem: CatalystAlertItem = {
+      key: `test-alert-${Date.now()}`,
+      eventId: sample?.id ?? '',
+      symbol: sample?.symbol ?? 'INFY',
+      companyName: sample?.companyName ?? 'Infosys Limited',
+      headline:
+        sample?.headline ?? 'Sample alert: Officially confirmed NSE filing detected.',
+      verificationStatus: sample?.verificationStatus ?? 'Officially confirmed',
+      impactDirection: sample?.impactDirection ?? 'Positive',
+      publishedAt: sample?.publishedAt ?? nowIso,
+      detectedAt: nowIso,
+      read: false,
+      isTest: true,
+    };
+    dispatchCatalystAlerts([testItem]);
+  }, [dispatchCatalystAlerts, rawLiveCatalysts]);
+
+  const handleMarkAllAlertsRead = useCallback(() => {
+    setAlertHistory((prev) => {
+      const next = prev.map((a) => ({ ...a, read: true }));
+      saveAlertHistory(next);
+      return next;
+    });
+  }, []);
+
+  const handleClearAlertHistory = useCallback(() => {
+    setAlertHistory([]);
+    saveAlertHistory([]);
+  }, []);
+
+  const handleDismissToast = useCallback((key: string) => {
+    setActiveToasts((prev) => prev.filter((t) => t.key !== key));
+  }, []);
+
+  const handleOpenToastEvent = useCallback((item: CatalystAlertItem) => {
+    setActiveToasts((prev) => prev.filter((t) => t.key !== item.key));
+    setAlertHistory((prev) => {
+      const next = prev.map((a) => (a.key === item.key ? { ...a, read: true } : a));
+      saveAlertHistory(next);
+      return next;
+    });
+    if (!item.isTest && item.eventId) {
+      setSelectedEventId(item.eventId);
+      setView('analysis');
+    }
+  }, []);
 
   const allTrackedSymbolsKey = useMemo(() => {
     const syms = new Set<string>();
@@ -819,6 +998,167 @@ export default function App() {
     () => applyQuotesToEvents(rawLiveCatalysts, resolvedQuotes),
     [rawLiveCatalysts, resolvedQuotes]
   );
+
+  // Load persisted server catalyst history on startup
+  const loadCatalystHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const resp = await fetch('/api/news/history');
+      if (!resp.ok) return;
+      const json = (await resp.json()) as {
+        records?: CatalystHistoryRecord[];
+        updatedAt?: string;
+      };
+      if (Array.isArray(json.records)) {
+        setCatalystHistory(json.records);
+        for (const r of json.records) recordedHistoryIdsRef.current.add(r.id);
+      }
+      if (json.updatedAt) setHistoryUpdatedAt(json.updatedAt);
+    } catch {
+      // Retain prior history on transient failure
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCatalystHistory();
+  }, [loadCatalystHistory]);
+
+  // Load existing Firestore cloud map when user signs in and merge any cloud-only records
+  useEffect(() => {
+    if (!user) {
+      cloudHistoryMapRef.current = new Map();
+      setHistoryCloudSynced(false);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const cloudItems = await loadCatalystHistoryCloud(user.uid);
+        if (cancelled) return;
+        const map = new Map<
+          string,
+          { status: string; outcome: string; lastCheckedAt: string | null }
+        >();
+        for (const item of cloudItems) {
+          map.set(item.id, {
+            status: item.status,
+            outcome: item.outcome,
+            lastCheckedAt: item.lastCheckedAt,
+          });
+          recordedHistoryIdsRef.current.add(item.id);
+        }
+        cloudHistoryMapRef.current = map;
+        if (cloudItems.length > 0) {
+          setCatalystHistory((prev) => {
+            const byId = new Map<string, CatalystHistoryRecord>();
+            for (const p of prev) byId.set(p.id, p);
+            for (const c of cloudItems) {
+              if (!byId.has(c.id)) byId.set(c.id, c);
+            }
+            return Array.from(byId.values()).sort(
+              (a, b) =>
+                Date.parse(b.recordedAt || b.issuedAt) - Date.parse(a.recordedAt || a.issuedAt)
+            );
+          });
+        }
+        setHistoryCloudSynced(true);
+      } catch {
+        setHistoryCloudSynced(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  // Auto-record newly Price-Confirmed directional catalysts to immutable server disk ledger
+  useEffect(() => {
+    const eligible = liveEvents.filter((ev) => {
+      if (!isEligibleForHistory(ev)) return false;
+      const id = buildCatalystHistoryId(ev.symbol, ev.publishedAt, ev.headline);
+      return !recordedHistoryIdsRef.current.has(id);
+    });
+    if (eligible.length === 0) return;
+
+    for (const ev of eligible) {
+      recordedHistoryIdsRef.current.add(
+        buildCatalystHistoryId(ev.symbol, ev.publishedAt, ev.headline)
+      );
+    }
+
+    void (async () => {
+      try {
+        const resp = await fetch('/api/news/history/record', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ events: eligible }),
+        });
+        if (!resp.ok) return;
+        const json = (await resp.json()) as {
+          records?: CatalystHistoryRecord[];
+          updatedAt?: string;
+        };
+        if (Array.isArray(json.records)) {
+          setCatalystHistory(json.records);
+        }
+        if (json.updatedAt) setHistoryUpdatedAt(json.updatedAt);
+      } catch {
+        // Retry next live cycle if transient failure occurs
+        for (const ev of eligible) {
+          recordedHistoryIdsRef.current.delete(
+            buildCatalystHistoryId(ev.symbol, ev.publishedAt, ev.headline)
+          );
+        }
+      }
+    })();
+  }, [liveEvents]);
+
+  // Mirror newly captured or newly evaluated catalyst history records to signed-in user's Firestore
+  useEffect(() => {
+    if (!user || !historyCloudSynced || catalystHistory.length === 0) return;
+    const timer = window.setTimeout(() => {
+      void syncCatalystHistoryToCloud(user.uid, catalystHistory, cloudHistoryMapRef.current).catch(
+        () => {
+          setHistoryCloudSynced(false);
+        }
+      );
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [user, historyCloudSynced, catalystHistory]);
+
+  const handleVerifyCatalystOutcomes = useCallback(async () => {
+    if (verifyInflightRef.current) return;
+    verifyInflightRef.current = true;
+    setHistoryVerifying(true);
+    setHistoryVerifyMessage(null);
+    try {
+      const resp = await fetch('/api/news/history/verify', { method: 'POST' });
+      const json = (await resp.json()) as {
+        checked?: number;
+        newlyEvaluated?: number;
+        records?: CatalystHistoryRecord[];
+        updatedAt?: string;
+        error?: string;
+      };
+      if (!resp.ok) throw new Error(json.error || `HTTP ${resp.status}`);
+      if (Array.isArray(json.records)) {
+        setCatalystHistory(json.records);
+      }
+      if (json.updatedAt) setHistoryUpdatedAt(json.updatedAt);
+      setHistoryVerifyMessage(
+        `Checked ${json.checked ?? 0} pending call(s) against daily NSE/BSE high/low candles · ${json.newlyEvaluated ?? 0} newly finalized.`
+      );
+    } catch (err) {
+      setHistoryVerifyMessage(
+        err instanceof Error ? err.message : 'Unable to verify outcomes right now.'
+      );
+    } finally {
+      verifyInflightRef.current = false;
+      setHistoryVerifying(false);
+    }
+  }, []);
 
   const totalSavedStocksCount = useMemo(
     () => watchlists.reduce((acc, w) => acc + w.symbols.length, 0),
@@ -1370,7 +1710,21 @@ export default function App() {
               catalystsLoading={catalystsLoading}
               catalystsError={catalystsError}
               catalystsUpdatedAt={catalystsUpdatedAt}
-              onRefreshCatalysts={() => void fetchLiveCatalysts(true)}
+              onRefreshCatalysts={() => void fetchLiveCatalysts(true, false)}
+              alertsControl={
+                <CatalystAlertsButton
+                  prefs={alertPrefs}
+                  permission={alertPermission}
+                  history={alertHistory}
+                  timeZone={timeZone}
+                  onUpdatePrefs={handleUpdateAlertPrefs}
+                  onRequestPermission={() => void handleRequestAlertPermission()}
+                  onTestAlert={handleTestCatalystAlert}
+                  onMarkAllRead={handleMarkAllAlertsRead}
+                  onClearHistory={handleClearAlertHistory}
+                  onSelectEvent={handleSelectEvent}
+                />
+              }
               timeZone={timeZone}
               onSelectEvent={handleSelectEvent}
               onOpenNewsFilter={handleOpenNewsFilter}
@@ -1526,7 +1880,18 @@ export default function App() {
           )}
 
           {view === 'performance' && (
-            <PerformanceView ledger={DEMO_PERFORMANCE_LEDGER} timeZone={timeZone} />
+            <PerformanceView
+              records={catalystHistory}
+              loading={historyLoading}
+              verifying={historyVerifying}
+              verifyMessage={historyVerifyMessage}
+              cloudSynced={historyCloudSynced}
+              signedIn={Boolean(user)}
+              updatedAt={historyUpdatedAt}
+              timeZone={timeZone}
+              onVerifyOutcomes={() => void handleVerifyCatalystOutcomes()}
+              onRefreshLiveCatalysts={() => void fetchLiveCatalysts(true, false)}
+            />
           )}
 
           {view === 'settings' && (
@@ -1573,6 +1938,14 @@ export default function App() {
           );
         })}
       </nav>
+
+      {/* Global Live Catalyst Toast Stack */}
+      <CatalystToastStack
+        toasts={activeToasts}
+        timeZone={timeZone}
+        onDismiss={handleDismissToast}
+        onOpenEvent={handleOpenToastEvent}
+      />
     </div>
   );
 }

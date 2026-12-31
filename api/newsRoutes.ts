@@ -2,6 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import { getScreenerCache } from './index.ts';
+import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
+import { fetchYahooChartRaw } from './marketRoutes.ts';
+import {
+  buildCatalystHistoryRecord,
+  computeCatalystHistoryStats,
+  evaluateCatalystOutcome,
+  type CatalystHistoryRecord,
+  type OhlcDailyBar,
+} from '../src/lib/catalystHistoryEngine.ts';
 import type { ScreenerStock } from '../src/lib/screenerEngine.ts';
 import type {
   ForecastHorizon,
@@ -13,7 +22,9 @@ import type {
 
 const NEWS_CACHE_DIR = path.resolve(process.cwd(), '.cache', 'news');
 const NEWS_CACHE_FILE = path.join(NEWS_CACHE_DIR, 'live-catalysts.json');
-const CACHE_TTL_MS = 15 * 60 * 1000;
+const HISTORY_LEDGER_FILE = path.join(NEWS_CACHE_DIR, 'catalyst-history.json');
+const MAX_HISTORY_RECORDS = 1000;
+const CACHE_TTL_MS = 5 * 60 * 1000;
 
 interface CachedLiveCatalysts {
   updatedAt: string;
@@ -538,8 +549,9 @@ function buildEventFromRss(
 }
 
 async function discoverLiveCatalysts(): Promise<CachedLiveCatalysts> {
-  const [screenerCache, ...feedTexts] = await Promise.all([
+  const [screenerCache, universe, ...feedTexts] = await Promise.all([
     getScreenerCache(false).catch(() => null),
+    getTop1000Universe(false),
     ...RSS_FEEDS.map(async (url) => {
       try {
         const resp = await fetch(url, {
@@ -577,6 +589,8 @@ async function discoverLiveCatalysts(): Promise<CachedLiveCatalysts> {
 
     const match = matchStockInHeadline(item.title, byKey);
     if (!match) continue;
+    // STRICT: hard-exclude any stock outside the Top 1000 Nifty / NSE universe
+    if (!isSymbolInTop1000(match.symbol, universe)) continue;
 
     const ev = buildEventFromRss(item, match, idx++, nowIso);
     const prev = bySymbol.get(match.symbol);
@@ -618,16 +632,29 @@ export const newsRouter = express.Router();
 
 newsRouter.get('/live-catalysts', async (req: Request, res: Response) => {
   const forceRefresh = req.query.refresh === '1';
+  const universe = await getTop1000Universe(false).catch(() => null);
+  const filterToTop1000 = (list: NewsIntelligenceEvent[]) =>
+    universe ? list.filter((e) => isSymbolInTop1000(e.symbol, universe)) : list;
 
   if (!forceRefresh) {
     if (isFresh(memoryCache)) {
-      res.json({ ...memoryCache, cached: true });
+      res.json({
+        ...memoryCache,
+        events: filterToTop1000(memoryCache!.events),
+        cached: true,
+        universeLimit: universe?.totalCount ?? 1000,
+      });
       return;
     }
     const disk = readDiskCache();
     if (isFresh(disk)) {
       memoryCache = disk;
-      res.json({ ...disk, cached: true });
+      res.json({
+        ...disk,
+        events: filterToTop1000(disk!.events),
+        cached: true,
+        universeLimit: universe?.totalCount ?? 1000,
+      });
       return;
     }
   }
@@ -639,12 +666,18 @@ newsRouter.get('/live-catalysts', async (req: Request, res: Response) => {
       });
     }
     const result = await inflightFetch;
-    res.json({ ...result, cached: false });
+    res.json({
+      ...result,
+      events: filterToTop1000(result.events),
+      cached: false,
+      universeLimit: universe?.totalCount ?? 1000,
+    });
   } catch (err) {
     const stale = memoryCache ?? readDiskCache();
     if (stale && stale.events.length > 0) {
       res.json({
         ...stale,
+        events: filterToTop1000(stale.events),
         cached: true,
         stale: true,
         error: err instanceof Error ? err.message : 'Live refresh failed.',
@@ -655,6 +688,243 @@ newsRouter.get('/live-catalysts', async (req: Request, res: Response) => {
       error: err instanceof Error ? err.message : 'Unable to fetch live corporate catalysts.',
       events: [],
       sources: [],
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Immutable Catalyst Prediction History Ledger & Intraday Outcome Verifier
+// ---------------------------------------------------------------------------
+
+interface StoredHistoryLedger {
+  updatedAt: string;
+  records: CatalystHistoryRecord[];
+}
+
+function readHistoryLedger(): StoredHistoryLedger {
+  try {
+    if (!fs.existsSync(HISTORY_LEDGER_FILE)) {
+      return { updatedAt: new Date().toISOString(), records: [] };
+    }
+    const raw = JSON.parse(fs.readFileSync(HISTORY_LEDGER_FILE, 'utf8')) as Partial<StoredHistoryLedger>;
+    const records = Array.isArray(raw.records) ? raw.records : [];
+    return {
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+      records,
+    };
+  } catch {
+    return { updatedAt: new Date().toISOString(), records: [] };
+  }
+}
+
+function writeHistoryLedger(records: CatalystHistoryRecord[]): StoredHistoryLedger {
+  const sorted = [...records]
+    .sort((a, b) => Date.parse(b.recordedAt || b.issuedAt) - Date.parse(a.recordedAt || a.issuedAt))
+    .slice(0, MAX_HISTORY_RECORDS);
+  const payload: StoredHistoryLedger = {
+    updatedAt: new Date().toISOString(),
+    records: sorted,
+  };
+  try {
+    fs.mkdirSync(NEWS_CACHE_DIR, { recursive: true });
+    fs.writeFileSync(HISTORY_LEDGER_FILE, JSON.stringify(payload), 'utf8');
+  } catch {
+    // Non-fatal on read-only filesystems
+  }
+  return payload;
+}
+
+function parseYahooDailyBars(payload: unknown): OhlcDailyBar[] {
+  const p = payload as {
+    chart?: {
+      result?: Array<{
+        timestamp?: number[];
+        indicators?: {
+          quote?: Array<{
+            open?: Array<number | null>;
+            high?: Array<number | null>;
+            low?: Array<number | null>;
+            close?: Array<number | null>;
+          }>;
+        };
+      }>;
+    };
+  };
+  const res = p?.chart?.result?.[0];
+  const timestamps = res?.timestamp;
+  const quote = res?.indicators?.quote?.[0];
+  if (!Array.isArray(timestamps) || !quote) return [];
+
+  const byDate = new Map<string, OhlcDailyBar>();
+  for (let i = 0; i < timestamps.length; i += 1) {
+    const ts = timestamps[i];
+    const open = quote.open?.[i];
+    const high = quote.high?.[i];
+    const low = quote.low?.[i];
+    const close = quote.close?.[i];
+    if (
+      typeof ts !== 'number' ||
+      typeof open !== 'number' ||
+      typeof high !== 'number' ||
+      typeof low !== 'number' ||
+      typeof close !== 'number'
+    ) {
+      continue;
+    }
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date(ts * 1000));
+    const y = parts.find((x) => x.type === 'year')?.value ?? '1970';
+    const m = parts.find((x) => x.type === 'month')?.value ?? '01';
+    const d = parts.find((x) => x.type === 'day')?.value ?? '01';
+    const dateKey = `${y}-${m}-${d}`;
+    byDate.set(dateKey, { date: dateKey, open, high, low, close });
+  }
+  return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+async function fetchDailyOhlcForSymbol(symbol: string): Promise<OhlcDailyBar[]> {
+  const safeSym = symbol.toUpperCase().replace(/[^A-Z0-9&.-]/g, '');
+  if (!safeSym) return [];
+  for (const suffix of ['.NS', '.BO']) {
+    try {
+      const raw = await fetchYahooChartRaw(`${safeSym}${suffix}`, '3mo', '1d');
+      const bars = parseYahooDailyBars(raw);
+      if (bars.length > 0) return bars;
+    } catch {
+      // Try next exchange suffix
+    }
+  }
+  return [];
+}
+
+newsRouter.get('/history', async (_req: Request, res: Response) => {
+  const [ledger, universe] = await Promise.all([
+    Promise.resolve(readHistoryLedger()),
+    getTop1000Universe(false).catch(() => null),
+  ]);
+  const filtered = universe
+    ? ledger.records.filter((r) => isSymbolInTop1000(r.symbol, universe))
+    : ledger.records;
+  res.json({
+    updatedAt: ledger.updatedAt,
+    records: filtered,
+    stats: computeCatalystHistoryStats(filtered),
+    universeLimit: universe?.totalCount ?? 1000,
+  });
+});
+
+newsRouter.post('/history/record', async (req: Request, res: Response) => {
+  const body = req.body as { events?: unknown };
+  if (!body || !Array.isArray(body.events)) {
+    res.status(400).json({ error: 'Request body must include an events array.' });
+    return;
+  }
+
+  const universe = await getTop1000Universe(false);
+  const ledger = readHistoryLedger();
+  const existingIds = new Set(ledger.records.map((r) => r.id));
+  const nowIso = new Date().toISOString();
+  const addedRecords: CatalystHistoryRecord[] = [];
+
+  for (const rawEv of body.events.slice(0, 60)) {
+    if (!rawEv || typeof rawEv !== 'object') continue;
+    const candidate = buildCatalystHistoryRecord(rawEv as NewsIntelligenceEvent, nowIso, 3);
+    if (!candidate) continue;
+    // STRICT: hard-exclude any stock outside the Top 1000 Nifty / NSE universe
+    if (!isSymbolInTop1000(candidate.symbol, universe)) continue;
+    // Immutable: never overwrite an already recorded prediction
+    if (existingIds.has(candidate.id)) continue;
+    existingIds.add(candidate.id);
+    addedRecords.push(candidate);
+  }
+
+  const cleanExisting = ledger.records.filter((r) => isSymbolInTop1000(r.symbol, universe));
+  const saved =
+    addedRecords.length > 0 || cleanExisting.length !== ledger.records.length
+      ? writeHistoryLedger([...addedRecords, ...cleanExisting])
+      : ledger;
+
+  res.json({
+    added: addedRecords.length,
+    total: saved.records.length,
+    updatedAt: saved.updatedAt,
+    records: saved.records,
+    stats: computeCatalystHistoryStats(saved.records),
+  });
+});
+
+let inflightVerify: Promise<{
+  checked: number;
+  newlyEvaluated: number;
+  updatedAt: string;
+  records: CatalystHistoryRecord[];
+  stats: ReturnType<typeof computeCatalystHistoryStats>;
+}> | null = null;
+
+newsRouter.post('/history/verify', async (_req: Request, res: Response) => {
+  try {
+    if (!inflightVerify) {
+      inflightVerify = (async () => {
+        const universe = await getTop1000Universe(false);
+        const rawLedger = readHistoryLedger();
+        const ledger = {
+          ...rawLedger,
+          records: rawLedger.records.filter((r) => isSymbolInTop1000(r.symbol, universe)),
+        };
+        const pendingSymbols = Array.from(
+          new Set(ledger.records.filter((r) => r.status === 'Pending').map((r) => r.symbol))
+        );
+
+        const barsBySymbol = new Map<string, OhlcDailyBar[]>();
+        const batchSize = 6;
+        for (let i = 0; i < pendingSymbols.length; i += batchSize) {
+          const chunk = pendingSymbols.slice(i, i + batchSize);
+          const fetched = await Promise.all(
+            chunk.map(async (sym) => [sym, await fetchDailyOhlcForSymbol(sym)] as const)
+          );
+          for (const [sym, bars] of fetched) {
+            barsBySymbol.set(sym, bars);
+          }
+        }
+
+        const nowIso = new Date().toISOString();
+        let checked = 0;
+        let newlyEvaluated = 0;
+
+        const updatedRecords = ledger.records.map((rec) => {
+          if (rec.status === 'Evaluated') return rec;
+          checked += 1;
+          const bars = barsBySymbol.get(rec.symbol) ?? [];
+          if (bars.length === 0) return rec;
+          const next = evaluateCatalystOutcome(rec, bars, nowIso);
+          if (next.status === 'Evaluated') newlyEvaluated += 1;
+          return next;
+        });
+
+        const saved =
+          checked > 0 ? writeHistoryLedger(updatedRecords) : ledger;
+
+        return {
+          checked,
+          newlyEvaluated,
+          updatedAt: saved.updatedAt,
+          records: saved.records,
+          stats: computeCatalystHistoryStats(saved.records),
+        };
+      })().finally(() => {
+        inflightVerify = null;
+      });
+    }
+
+    const result = await inflightVerify;
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Unable to verify catalyst outcomes.',
     });
   }
 });

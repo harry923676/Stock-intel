@@ -68,6 +68,7 @@ interface DashboardViewProps {
   catalystsError?: string | null;
   catalystsUpdatedAt?: string | null;
   onRefreshCatalysts?: () => void;
+  alertsControl?: import('react').ReactNode;
   timeZone: TimeZoneCode;
   onSelectEvent: (eventId: string) => void;
   onOpenNewsFilter: (filter: { sector?: string; direction?: string; withheldOnly?: boolean }) => void;
@@ -90,6 +91,7 @@ export function DashboardView({
   catalystsError = null,
   catalystsUpdatedAt = null,
   onRefreshCatalysts,
+  alertsControl,
   timeZone,
   onSelectEvent,
   onOpenNewsFilter,
@@ -191,7 +193,7 @@ export function DashboardView({
             onClick={() => onNavigate('screener')}
             className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold rounded-lg e6-key transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Screen All NSE/BSE
+            Screen Top 1000 NSE
           </button>
           {onRefreshQuotes && (
             <button
@@ -336,11 +338,12 @@ export function DashboardView({
                 High-Conviction Verified Catalysts
               </h2>
               <p className="text-[11px] font-mono text-[var(--e6-muted)]">
-                Live NSE/BSE financial news · Price-confirmed against live CMP
+                Live Top 1000 NSE financial news · Price-confirmed against live CMP
                 {catalystsUpdatedAt ? ` · Updated ${new Date(catalystsUpdatedAt).toLocaleTimeString('en-IN')}` : ''}
               </p>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {alertsControl}
               {onRefreshCatalysts && (
                 <button
                   type="button"
@@ -367,7 +370,7 @@ export function DashboardView({
             {catalystsLoading && events.length === 0 ? (
               <div className="p-8 text-center text-sm text-[var(--e6-muted)] flex flex-col items-center gap-2">
                 <RefreshCw className="w-5 h-5 animate-spin text-[var(--e6-accent)]" aria-hidden="true" />
-                <span>Scanning live NSE/BSE disclosures and verifying exchange prices…</span>
+                <span>Scanning live Top 1000 NSE disclosures and verifying exchange prices…</span>
               </div>
             ) : events.length === 0 ? (
               <div className="p-8 text-center space-y-2.5">
@@ -375,7 +378,7 @@ export function DashboardView({
                   Live catalysts unavailable right now
                 </p>
                 <p className="text-xs text-[var(--e6-muted)]">
-                  {catalystsError || 'No verified live NSE/BSE disclosures were returned.'}
+                  {catalystsError || 'No verified live Top 1000 NSE disclosures were returned.'}
                 </p>
                 {onRefreshCatalysts && (
                   <button

@@ -3,6 +3,7 @@ import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
 import { getScreenerCache } from './index.ts';
+import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
 import { getFoCache } from './optionsRoutes.ts';
 import { fetchYahooChartRaw } from './marketRoutes.ts';
 import {
@@ -331,12 +332,23 @@ async function buildHealthSnapshot(): Promise<{
   let nseDate: string | null = null;
   let bseDate: string | null = null;
   let totalStocks = 0;
+  let top1000Count = 0;
   try {
-    const cache = await getScreenerCache(false);
+    const [cache, top1000] = await Promise.all([
+      getScreenerCache(false),
+      getTop1000Universe(false),
+    ]);
     nseReady = cache.status.ready;
     nseDate = cache.status.nseDate;
     bseDate = cache.status.bseDate;
-    totalStocks = cache.status.counts.total;
+    const uniqueTopSymbols = new Set<string>();
+    for (const s of cache.stocks) {
+      if (isSymbolInTop1000(s.symbol, top1000)) {
+        uniqueTopSymbols.add(s.symbol.trim().toUpperCase());
+      }
+    }
+    totalStocks = uniqueTopSymbols.size;
+    top1000Count = top1000.totalCount;
   } catch {
     nseReady = false;
   }
@@ -369,7 +381,7 @@ async function buildHealthSnapshot(): Promise<{
       category: 'Exchange',
       status: nseReady ? 'DELAYED_DATA' : 'UNAVAILABLE',
       detail: nseReady
-        ? `${totalStocks.toLocaleString('en-IN')} equities loaded (NSE: ${nseDate ?? 'N/A'}, BSE: ${bseDate ?? 'N/A'}). EOD snapshot — not live intraday ticks.`
+        ? `${totalStocks.toLocaleString('en-IN')} / ${top1000Count.toLocaleString('en-IN')} Top 1000 Nifty / NSE equities loaded (NSE: ${nseDate ?? 'N/A'}, BSE: ${bseDate ?? 'N/A'}). EOD snapshot — not live intraday ticks.`
         : 'Official NSE/BSE archive fetch currently unavailable.',
       lastCheckedAt: nowIso,
     },
@@ -693,9 +705,11 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
       foSet = new Set();
     }
 
-    // Deduplicate cross-listed NSE+BSE by ISIN
+    const top1000 = await getTop1000Universe(false);
+    // Hard-restrict BMP scan pool strictly to Top 1000 Nifty / NSE Mainboard universe, then deduplicate by ISIN
+    const top1000Stocks = cache.stocks.filter((s) => isSymbolInTop1000(s.symbol, top1000));
     const universe = deduplicateByIsin(
-      cache.stocks.map((s) => ({
+      top1000Stocks.map((s) => ({
         raw: s,
         isin: s.isin,
         symbol: s.symbol,
@@ -1336,6 +1350,13 @@ bmpRouter.post('/analyze-stock', async (req: Request, res: Response) => {
   }
 
   const symbol = parsed.data.symbol.toUpperCase();
+  const top1000 = await getTop1000Universe(false);
+  if (!isSymbolInTop1000(symbol, top1000)) {
+    res.status(400).json({
+      error: `${symbol} is outside the Top 1000 Nifty / NSE universe. Analysis is restricted strictly to the Top 1000 companies.`,
+    });
+    return;
+  }
   const suffix = parsed.data.exchange === 'BSE' ? '.BO' : '.NS';
   const primaryYahoo = `${symbol}${suffix}`;
 
@@ -1381,6 +1402,13 @@ bmpRouter.post('/ai-catalyst', async (req: Request, res: Response) => {
   }
 
   const { symbol, companyName, currentPrice, currentMovementPct, turnoverCr, tradeDate } = parsed.data;
+  const top1000 = await getTop1000Universe(false);
+  if (!isSymbolInTop1000(symbol, top1000)) {
+    res.status(400).json({
+      error: `${symbol.toUpperCase()} is outside the Top 1000 Nifty / NSE universe. Catalyst analysis is restricted strictly to the Top 1000 companies.`,
+    });
+    return;
+  }
   const systemInstruction = `You are Big Move Predictor AI's Forensic Catalyst & Evidence Analyst for Indian equities (NSE/BSE).
 Use Google Search to investigate genuine, recent, verifiable corporate announcements, earnings, orders, regulatory notices, management changes, or corporate actions for this Indian stock.
 
@@ -1553,30 +1581,35 @@ Never fabricate company names, dates, contract amounts, or URLs. If no verified 
     const json = safeParseJsonObject(rawText);
     const rawEvents = Array.isArray(json?.events) ? json.events : [];
 
-    const events = rawEvents.slice(0, 15).map((item, idx) => {
-      const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
-      const cat = String(obj.category ?? 'G_BUSINESS_OPERATIONS');
-      return {
-        id: `radar_${Date.now()}_${idx}`,
-        symbol: String(obj.symbol ?? 'UNKNOWN').toUpperCase().slice(0, 24),
-        companyName: String(obj.companyName ?? '').slice(0, 160),
-        title: String(obj.title ?? '').slice(0, 260),
-        category: (VALID_CATEGORIES.has(cat) ? cat : 'G_BUSINESS_OPERATIONS') as BmpEventCategory,
-        direction: (['Positive', 'Negative', 'Mixed', 'Neutral'].includes(String(obj.direction))
-          ? obj.direction
-          : 'Neutral') as 'Positive' | 'Negative' | 'Mixed' | 'Neutral',
-        publishedAt: String(obj.publishedAt ?? '').slice(0, 32),
-        sourceName: String(obj.sourceName ?? 'Web Search Citation').slice(0, 120),
-        verificationStatus: String(obj.verificationStatus ?? 'PARTIALLY_VERIFIED'),
-        materialityNote: String(obj.materialityNote ?? '').slice(0, 400),
-        risks: String(obj.risks ?? '').slice(0, 300),
-      };
-    });
+    const top1000 = await getTop1000Universe(false);
+    const events = rawEvents
+      .slice(0, 25)
+      .map((item, idx) => {
+        const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        const cat = String(obj.category ?? 'G_BUSINESS_OPERATIONS');
+        return {
+          id: `radar_${Date.now()}_${idx}`,
+          symbol: String(obj.symbol ?? 'UNKNOWN').toUpperCase().slice(0, 24),
+          companyName: String(obj.companyName ?? '').slice(0, 160),
+          title: String(obj.title ?? '').slice(0, 260),
+          category: (VALID_CATEGORIES.has(cat) ? cat : 'G_BUSINESS_OPERATIONS') as BmpEventCategory,
+          direction: (['Positive', 'Negative', 'Mixed', 'Neutral'].includes(String(obj.direction))
+            ? obj.direction
+            : 'Neutral') as 'Positive' | 'Negative' | 'Mixed' | 'Neutral',
+          publishedAt: String(obj.publishedAt ?? '').slice(0, 32),
+          sourceName: String(obj.sourceName ?? 'Web Search Citation').slice(0, 120),
+          verificationStatus: String(obj.verificationStatus ?? 'PARTIALLY_VERIFIED'),
+          materialityNote: String(obj.materialityNote ?? '').slice(0, 400),
+          risks: String(obj.risks ?? '').slice(0, 300),
+        };
+      })
+      .filter((ev) => isSymbolInTop1000(ev.symbol, top1000))
+      .slice(0, 15);
 
     res.json({
       events,
       sources,
-      note: typeof json?.note === 'string' ? json.note : 'Grounded search completed via Gemini + Google Search.',
+      note: typeof json?.note === 'string' ? json.note : 'Grounded search completed via Gemini + Google Search (Top 1000 NSE only).',
       checkedAt: new Date().toISOString(),
     });
   } catch (err) {
@@ -1659,12 +1692,16 @@ bmpRouter.post('/scheduler/run', async (req: Request, res: Response) => {
   }
 
   try {
-    const cache = await getScreenerCache(true);
+    const [cache, top1000] = await Promise.all([
+      getScreenerCache(true),
+      getTop1000Universe(true),
+    ]);
     res.json({
       ok: true,
       ranAt: new Date().toISOString(),
       clock: getIstClockSnapshot(),
-      stocksRefreshed: cache.stocks.length,
+      stocksRefreshed: cache.stocks.filter((s) => isSymbolInTop1000(s.symbol, top1000)).length,
+      universeLimit: top1000.totalCount,
       nseDate: cache.status.nseDate,
       bseDate: cache.status.bseDate,
     });

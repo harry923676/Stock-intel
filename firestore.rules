@@ -460,6 +460,44 @@ service cloud.firestore {
         && data.payloadJson.size() <= 120000;
     }
 
+    function isValidCatalystHistoryRecord(data, userId, recordId) {
+      return data.keys().hasAll([
+          'ownerId', 'id', 'symbol', 'issuedAt', 'direction', 'entryPrice',
+          'status', 'outcome', 'predictionJson', 'outcomeJson', 'lastCheckedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'id', 'symbol', 'issuedAt', 'direction', 'entryPrice',
+          'status', 'outcome', 'predictionJson', 'outcomeJson', 'lastCheckedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.id is string
+        && data.id == recordId
+        && isValidId(data.id)
+        && data.symbol is string
+        && data.symbol.size() >= 1
+        && data.symbol.size() <= 32
+        && data.issuedAt is string
+        && data.issuedAt.size() >= 1
+        && data.issuedAt.size() <= 40
+        && data.direction in ['Positive', 'Negative']
+        && data.entryPrice is number
+        && data.entryPrice > 0
+        && data.entryPrice <= 10000000
+        && data.status in ['Pending', 'Evaluated']
+        && data.outcome in ['Pending', 'Target Hit', 'Direction Right', 'Wrong Direction']
+        && data.predictionJson is string
+        && data.predictionJson.size() >= 2
+        && data.predictionJson.size() <= 8000
+        && data.outcomeJson is string
+        && data.outcomeJson.size() >= 2
+        && data.outcomeJson.size() <= 4000
+        && data.lastCheckedAt is string
+        && data.lastCheckedAt.size() <= 40;
+    }
+
     // /users/{userId} — PII-isolated profile (owner only)
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -732,6 +770,32 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['runAt', 'totalOccurrences', 'payloadJson']);
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(backtestId);
+      }
+
+      // /users/{userId}/catalystHistory/{recordId} — immutable prediction fields, append-only outcome updates, deletes denied
+      match /catalystHistory/{recordId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(recordId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(recordId)
+          && isValidCatalystHistoryRecord(incoming(), userId, recordId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(recordId)
+          && isValidCatalystHistoryRecord(incoming(), userId, recordId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().symbol == existing().symbol
+          && incoming().issuedAt == existing().issuedAt
+          && incoming().direction == existing().direction
+          && incoming().entryPrice == existing().entryPrice
+          && incoming().predictionJson == existing().predictionJson
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'outcome', 'outcomeJson', 'lastCheckedAt']);
+
+        allow delete: if false;
       }
     }
   }

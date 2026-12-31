@@ -17,6 +17,7 @@ import type {
 } from '../src/types/patterns.ts';
 import { DEFAULT_PATTERN_SCANNER_CONFIG } from '../src/types/patterns.ts';
 import type { ScreenerStock } from '../src/lib/screenerEngine.ts';
+import { getTop1000Universe } from './top1000Universe.ts';
 
 const CACHE_DIR = path.resolve(process.cwd(), '.cache', 'pattern-scanner');
 const CANDLES_DIR = path.join(CACHE_DIR, 'candles');
@@ -189,99 +190,41 @@ interface ConstituentCache {
 let constituentMemCache: ConstituentCache | null = null;
 
 /**
- * Dynamically fetches the latest official NIFTY 500 constituent list from NSE Indices
- * (`niftyindices.com` / `archives.nseindia.com`). Never hardcodes the NIFTY 500 constituent list.
+ * Authoritative Top 1000 Nifty / NSE Mainboard constituent list used by the Pattern Scanner.
+ * Delegates to the shared Top 1000 universe registry (official Nifty Total Market / NIFTY 500
+ * + highest-turnover NSE Mainboard equities to reach 1,000 unique symbols).
  */
 export async function fetchNifty500Constituents(forceRefresh = false): Promise<{
   constituents: Nifty500Constituent[];
   updatedAt: string;
   source: string;
 }> {
-  if (!forceRefresh && constituentMemCache && Date.now() < constituentMemCache.expiresAt) {
-    return {
-      constituents: constituentMemCache.constituents,
-      updatedAt: constituentMemCache.updatedAt,
-      source: constituentMemCache.source,
-    };
-  }
+  const universe = await getTop1000Universe(forceRefresh);
+  const constituents: Nifty500Constituent[] = universe.items.map((item) => ({
+    symbol: item.symbol,
+    companyName: item.companyName,
+    industry: item.industry || 'Indian Equities',
+    sector: item.industry || 'Indian Equities',
+    series: 'EQ',
+    isin: item.isin || '',
+  }));
+  const sourceLabel =
+    universe.topUpCount > 0
+      ? `${universe.officialSource} (${universe.officialCount}) + Top ${universe.topUpCount} NSE Mainboard`
+      : universe.officialSource;
 
-  ensureCacheDirs();
-  const urls = [
-    {
-      url: 'https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv',
-      label: 'NSE Indices Official CSV (niftyindices.com)',
-    },
-    {
-      url: 'https://archives.nseindia.com/content/indices/ind_nifty500list.csv',
-      label: 'NSE Archives Constituent CSV',
-    },
-    {
-      url: 'https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv',
-      label: 'NSE Archives Mirror Constituent CSV',
-    },
-  ];
+  constituentMemCache = {
+    constituents,
+    updatedAt: universe.updatedAt,
+    source: sourceLabel,
+    expiresAt: Date.now() + 6 * 60 * 60 * 1000,
+  };
 
-  for (const item of urls) {
-    try {
-      const resp = await fetch(item.url, {
-        headers: EXCHANGE_HEADERS,
-        signal: AbortSignal.timeout(12000),
-      });
-      if (!resp.ok) continue;
-      const text = await resp.text();
-      if (!text || text.trimStart().startsWith('<')) continue;
-      const parsed = parseNifty500Csv(text);
-      if (parsed.length >= 450) {
-        const updatedAt = resp.headers.get('last-modified')
-          ? new Date(resp.headers.get('last-modified')!).toISOString()
-          : new Date().toISOString();
-        const payload: ConstituentCache = {
-          constituents: parsed,
-          updatedAt,
-          source: item.label,
-          expiresAt: Date.now() + 6 * 60 * 60 * 1000,
-        };
-        constituentMemCache = payload;
-        try {
-          fs.writeFileSync(
-            CONSTITUENTS_FILE,
-            JSON.stringify({
-              constituents: parsed,
-              updatedAt,
-              source: item.label,
-            })
-          );
-        } catch {
-          // Ignore disk write failure
-        }
-        return { constituents: parsed, updatedAt, source: item.label };
-      }
-    } catch {
-      // Try fallback endpoint
-    }
-  }
-
-  // Fallback to disk snapshot from prior successful official fetch
-  try {
-    if (fs.existsSync(CONSTITUENTS_FILE)) {
-      const disk = JSON.parse(fs.readFileSync(CONSTITUENTS_FILE, 'utf8')) as {
-        constituents: Nifty500Constituent[];
-        updatedAt: string;
-        source: string;
-      };
-      if (disk.constituents?.length >= 450) {
-        constituentMemCache = {
-          ...disk,
-          expiresAt: Date.now() + 15 * 60 * 1000,
-        };
-        return disk;
-      }
-    }
-  } catch {
-    // Ignore parse error
-  }
-
-  throw new Error('Unable to retrieve official NIFTY 500 constituent CSV from NSE Indices.');
+  return {
+    constituents,
+    updatedAt: universe.updatedAt,
+    source: sourceLabel,
+  };
 }
 
 interface DiskCandleCache {
@@ -632,7 +575,7 @@ async function dispatchExternalAlertHooks(alerts: PatternAlertItem[]): Promise<v
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           chat_id: tgChatId,
-          text: `StockIntel AI — NIFTY 500 Chart Pattern Alerts:\n${summaryLines}`,
+          text: `StockIntel AI — Top 1000 NSE Chart Pattern Alerts:\n${summaryLines}`,
         }),
         signal: AbortSignal.timeout(6000),
       });
@@ -796,11 +739,11 @@ export async function runNifty500FullScan(options?: {
       status: 'running',
       startedAt: new Date(startedMs).toISOString(),
       finishedAt: null,
-      total: 500,
+      total: 1000,
       completed: 0,
       succeeded: 0,
       failed: 0,
-      currentSymbol: 'Fetching NIFTY 500 list...',
+      currentSymbol: 'Fetching Top 1000 NSE list...',
       estimatedRemainingSec: null,
       cancelRequested: false,
       errorMessage: null,

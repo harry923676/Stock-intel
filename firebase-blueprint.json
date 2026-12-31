@@ -385,6 +385,37 @@
         "payloadJson": { "type": "string", "minLength": 2, "maxLength": 120000 }
       },
       "required": ["ownerId", "id", "runAt", "totalOccurrences", "payloadJson"]
+    },
+    "CatalystHistoryRecord": {
+      "title": "CatalystHistoryRecord",
+      "description": "Immutable Price-Confirmed directional news catalyst snapshot with append-only intraday outcome verification fields.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "issuedAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "direction": { "type": "string", "enum": ["Positive", "Negative"] },
+        "entryPrice": { "type": "number" },
+        "status": { "type": "string", "enum": ["Pending", "Evaluated"] },
+        "outcome": { "type": "string", "enum": ["Pending", "Target Hit", "Direction Right", "Wrong Direction"] },
+        "predictionJson": { "type": "string", "minLength": 2, "maxLength": 8000 },
+        "outcomeJson": { "type": "string", "minLength": 2, "maxLength": 4000 },
+        "lastCheckedAt": { "type": "string", "minLength": 0, "maxLength": 40 }
+      },
+      "required": [
+        "ownerId",
+        "id",
+        "symbol",
+        "issuedAt",
+        "direction",
+        "entryPrice",
+        "status",
+        "outcome",
+        "predictionJson",
+        "outcomeJson",
+        "lastCheckedAt"
+      ]
     }
   },
   "firestore": {
@@ -435,6 +466,10 @@
     "/users/{userId}/patternBacktests/{backtestId}": {
       "schema": { "$ref": "#/entities/PatternBacktest" },
       "description": "Saved walk-forward backtest summaries for AI Chart Pattern Scanner."
+    },
+    "/users/{userId}/catalystHistory/{recordId}": {
+      "schema": { "$ref": "#/entities/CatalystHistoryRecord" },
+      "description": "Immutable Price-Confirmed news catalyst prediction snapshots with append-only intraday high/low outcome evaluations (deletes denied)."
     }
   }
 }

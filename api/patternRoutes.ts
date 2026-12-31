@@ -2,6 +2,7 @@ import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
 import { getScreenerCache } from './index.ts';
+import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
 import {
   fetchNifty500Constituents,
   getAdjustedHistoricalCandles,
@@ -117,13 +118,17 @@ patternRouter.get('/latest', async (_req: Request, res: Response) => {
       ),
     };
 
+    const top1000 = await getTop1000Universe(false);
+    const filteredAlerts = alerts.filter((a) => isSymbolInTop1000(a.symbol, top1000));
+
     if (cached) {
+      const filteredPatterns = cached.patterns.filter((p) => isSymbolInTop1000(p.symbol, top1000));
       res.json({
         ready: true,
         summary: cached.summary,
-        patterns: cached.patterns,
+        patterns: filteredPatterns,
         job,
-        alerts,
+        alerts: filteredAlerts,
         channels,
       });
       return;
@@ -152,7 +157,7 @@ patternRouter.get('/latest', async (_req: Request, res: Response) => {
       patterns: [],
       constituentMeta,
       job,
-      alerts,
+      alerts: filteredAlerts,
       channels,
     });
   } catch (err) {
@@ -228,6 +233,13 @@ patternRouter.get('/stock/:symbol', async (req: Request, res: Response) => {
     const rawSym = String(req.params.symbol ?? '').trim().toUpperCase();
     if (!/^[A-Z0-9&._-]{1,32}$/.test(rawSym)) {
       res.status(400).json({ error: 'Invalid stock symbol.' });
+      return;
+    }
+    const top1000 = await getTop1000Universe(false);
+    if (!isSymbolInTop1000(rawSym, top1000)) {
+      res.status(400).json({
+        error: `${rawSym} is outside the Top 1000 Nifty / NSE universe. Pattern analysis is restricted strictly to the Top 1000 companies.`,
+      });
       return;
     }
 
@@ -310,6 +322,13 @@ patternRouter.post('/explain', async (req: Request, res: Response) => {
   }
 
   const pat = parsed.data.pattern as unknown as DetectedPatternRecord;
+  const top1000 = await getTop1000Universe(false);
+  if (!isSymbolInTop1000(pat.symbol, top1000)) {
+    res.status(400).json({
+      error: `${pat.symbol} is outside the Top 1000 Nifty / NSE universe. Pattern explanation is restricted strictly to the Top 1000 companies.`,
+    });
+    return;
+  }
   const histNote =
     parsed.data.historicalSampleCount !== undefined && parsed.data.historicalSampleCount >= 50
       ? parsed.data.historicalWinRateNote || `${parsed.data.historicalSampleCount} comparable historical occurrences analyzed.`
@@ -435,7 +454,7 @@ patternRouter.post('/backtest', async (req: Request, res: Response) => {
         ? req.body.slippageBps
         : 15;
     const maxSymbols =
-      typeof req.body?.maxSymbols === 'number' && req.body.maxSymbols >= 10 && req.body.maxSymbols <= 500
+      typeof req.body?.maxSymbols === 'number' && req.body.maxSymbols >= 10 && req.body.maxSymbols <= 1000
         ? req.body.maxSymbols
         : 60;
 
@@ -444,12 +463,15 @@ patternRouter.post('/backtest', async (req: Request, res: Response) => {
       return;
     }
 
-    const cPack = await fetchNifty500Constituents(false);
+    const [cPack, top1000] = await Promise.all([
+      fetchNifty500Constituents(false),
+      getTop1000Universe(false),
+    ]);
     const snap = loadPersistedScanSnapshot();
     const detectedSymbols = Array.from(
-      new Set((snap?.patterns ?? []).map((p) => p.symbol))
+      new Set((snap?.patterns ?? []).map((p) => p.symbol).filter((sym) => isSymbolInTop1000(sym, top1000)))
     );
-    // Test a balanced mix of currently active symbols plus top NIFTY 500 constituents
+    // Test a balanced mix of currently active symbols plus Top 1000 NSE constituents
     const orderedSymbols = Array.from(
       new Set([...detectedSymbols, ...cPack.constituents.map((c) => c.symbol)])
     ).slice(0, maxSymbols);
@@ -509,23 +531,27 @@ patternRouter.post('/backtest', async (req: Request, res: Response) => {
   }
 });
 
-patternRouter.get('/alerts', (_req: Request, res: Response) => {
-  res.json({ alerts: loadPersistedAlerts() });
+patternRouter.get('/alerts', async (_req: Request, res: Response) => {
+  const top1000 = await getTop1000Universe(false);
+  res.json({ alerts: loadPersistedAlerts().filter((a) => isSymbolInTop1000(a.symbol, top1000)) });
 });
 
-patternRouter.post('/alerts/ack', (req: Request, res: Response) => {
+patternRouter.post('/alerts/ack', async (req: Request, res: Response) => {
   const id = typeof req.body?.id === 'string' ? req.body.id : '';
   const read = typeof req.body?.read === 'boolean' ? req.body.read : undefined;
   const dismissed = typeof req.body?.dismissed === 'boolean' ? req.body.dismissed : undefined;
-  const alerts = loadPersistedAlerts().map((a) =>
-    id === 'ALL' || a.id === id
-      ? {
-          ...a,
-          ...(read !== undefined ? { read } : {}),
-          ...(dismissed !== undefined ? { dismissed } : {}),
-        }
-      : a
-  );
+  const top1000 = await getTop1000Universe(false);
+  const alerts = loadPersistedAlerts()
+    .filter((a) => isSymbolInTop1000(a.symbol, top1000))
+    .map((a) =>
+      id === 'ALL' || a.id === id
+        ? {
+            ...a,
+            ...(read !== undefined ? { read } : {}),
+            ...(dismissed !== undefined ? { dismissed } : {}),
+          }
+        : a
+    );
   savePersistedAlerts(alerts);
   res.json({ alerts });
 });
