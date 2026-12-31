@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -9,7 +10,107 @@ import {
   Shuffle,
   XCircle,
 } from 'lucide-react';
-import type { ImpactDirection, VerificationStatus } from '../../types/market';
+import { formatNewsTimestampMeta } from '../../lib/quantEngine';
+import type {
+  ImpactDirection,
+  PriceConfirmationStatus,
+  TimeZoneCode,
+  VerificationStatus,
+} from '../../types/market';
+
+// Single shared 60s clock ticker so all NewsTimestamp instances stay live without spawning per-row timers.
+let sharedNowMs = Date.now();
+let sharedTimer: ReturnType<typeof setInterval> | null = null;
+const clockListeners = new Set<() => void>();
+
+function subscribeClock(listener: () => void): () => void {
+  clockListeners.add(listener);
+  if (!sharedTimer && typeof window !== 'undefined') {
+    sharedTimer = setInterval(() => {
+      sharedNowMs = Date.now();
+      clockListeners.forEach((fn) => fn());
+    }, 60_000);
+  }
+  return () => {
+    clockListeners.delete(listener);
+    if (clockListeners.size === 0 && sharedTimer) {
+      clearInterval(sharedTimer);
+      sharedTimer = null;
+    }
+  };
+}
+
+function getClockSnapshot(): number {
+  return sharedNowMs;
+}
+
+export function NewsTimestamp({
+  publishedAt,
+  timeZone,
+  layout = 'inline',
+  className = '',
+}: {
+  publishedAt: string | null;
+  timeZone: TimeZoneCode;
+  layout?: 'inline' | 'stacked';
+  className?: string;
+}) {
+  const nowMs = useSyncExternalStore(subscribeClock, getClockSnapshot, () => sharedNowMs);
+  const meta = formatNewsTimestampMeta(publishedAt, timeZone, nowMs);
+
+  if (!meta.valid) {
+    return (
+      <span className={`font-mono tabular-nums text-[var(--e6-muted)] ${className}`}>
+        Unavailable
+      </span>
+    );
+  }
+
+  if (layout === 'stacked') {
+    return (
+      <div className={`font-mono tabular-nums leading-tight ${className}`}>
+        <div className="text-[var(--e6-ink-2)] whitespace-nowrap">{meta.exact}</div>
+        <div className="mt-0.5 text-[11px] text-[var(--e6-muted)] whitespace-nowrap flex items-center gap-1.5">
+          <span>{meta.relativeAge}</span>
+          {meta.isFresh && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="text-[var(--si-pos)] font-medium">Fresh</span>
+            </>
+          )}
+          {meta.session && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{meta.session}</span>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <span
+      className={`font-mono tabular-nums text-[var(--e6-muted)] inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 ${className}`}
+    >
+      <span className="whitespace-nowrap">{meta.exact}</span>
+      <span aria-hidden="true">·</span>
+      <span className="whitespace-nowrap">{meta.relativeAge}</span>
+      {meta.isFresh && (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="text-[var(--si-pos)] font-medium whitespace-nowrap">Fresh</span>
+        </>
+      )}
+      {meta.session && (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="whitespace-nowrap">{meta.session}</span>
+        </>
+      )}
+    </span>
+  );
+}
 
 export function DirectionLabel({ direction, compact = false }: { direction: ImpactDirection; compact?: boolean }) {
   if (direction === 'Positive') {
@@ -40,6 +141,51 @@ export function DirectionLabel({ direction, compact = false }: { direction: Impa
     <span className="inline-flex items-center gap-1 text-[var(--e6-muted)] font-medium whitespace-nowrap">
       <Minus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
       <span>Neutral</span>
+    </span>
+  );
+}
+
+export function PriceConfirmationBadge({
+  status,
+  rawDirection,
+  compact = false,
+}: {
+  status?: PriceConfirmationStatus;
+  rawDirection?: ImpactDirection;
+  compact?: boolean;
+}) {
+  if (!status || status === 'UNAVAILABLE') {
+    return (
+      <span className="inline-flex items-center gap-1 text-[10px] font-mono text-[var(--e6-muted)] whitespace-nowrap">
+        <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <span>{compact ? 'Pending CMP' : 'Awaiting exchange quote'}</span>
+      </span>
+    );
+  }
+  if (status === 'CONFIRMED') {
+    return (
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-[var(--si-pos-soft)] text-[var(--si-pos)] whitespace-nowrap">
+        <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <span>{compact ? 'Price Confirmed' : 'Price Confirmed'}</span>
+      </span>
+    );
+  }
+  if (status === 'CONFLICT') {
+    return (
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-[var(--si-warn-soft)] text-[var(--si-warn)] whitespace-nowrap">
+        <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <span>
+          {compact
+            ? 'Priced-In / Conflict'
+            : `Priced-In / Conflict${rawDirection ? ` (News: ${rawDirection})` : ''}`}
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--e6-pocket)] text-[var(--e6-muted)] whitespace-nowrap">
+      <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+      <span>{compact ? 'Awaiting Move' : 'Awaiting Price Follow-Through'}</span>
     </span>
   );
 }

@@ -4,13 +4,16 @@ import type {
   BmpDirectionVerdict,
   BmpEventCategory,
   BmpEvidenceItem,
+  BmpExhaustionFlag,
   BmpFactorBreakdown,
+  BmpGateStatus,
   BmpInstrumentBucket,
   BmpPriorityBand,
   BmpRuleCheckItem,
   BmpScannerSettings,
   BmpScanMode,
   BmpScoreResult,
+  BmpTrendState,
   BmpUniformRuleResult,
   BmpVerificationStatus,
 } from '../types/bmp.ts';
@@ -1226,20 +1229,27 @@ function normalCdf(z: number): number {
 
 export interface LikelihoodEstimatorInput {
   currentMovementPct: number;
-  remainingToPlusTargetPct: number;
-  remainingToMinusTargetPct: number; // negative number when below target
+  remainingToPlusTargetPct: number; // reference vs prevClose only
+  remainingToMinusTargetPct: number; // reference vs prevClose only
   targetPct?: number;
   horizonSessions?: number;
   atrPct?: number | null;
   intradayRangePct?: number | null;
   historicalVolatilityPct?: number | null; // annualized
   closeLocationPct?: number | null; // 0..100 within day low..high
+  upperWickRatio?: number | null; // 0..1
+  lowerWickRatio?: number | null; // 0..1
   relativeVolume?: number | null;
   deliveryPct?: number | null;
   isFoEligible?: boolean;
   rsi14?: number | null;
   bbWidthPct?: number | null;
   obvTrend?: 'Rising' | 'Falling' | 'Flat' | 'Insufficient Data' | null;
+  return5dPct?: number | null;
+  rsVsNiftyPct?: number | null;
+  trendState?: BmpTrendState | null;
+  exhaustionFlag?: BmpExhaustionFlag | null;
+  exhaustionReason?: string | null;
   technicalScoreBullish?: number | null; // 0..10
   technicalScoreBearish?: number | null; // 0..10
   hasTechnicalHistory?: boolean;
@@ -1250,6 +1260,11 @@ export interface LikelihoodEstimatorInput {
     categoryLabel?: string;
   } | null;
   turnoverCr?: number;
+  minGateScore?: number;
+  calibratedProbUp?: number | null;
+  calibratedProbDown?: number | null;
+  calibratedOosCount?: number | null;
+  calibratedBrierNote?: string | null;
 }
 
 export interface LikelihoodEstimatorResult {
@@ -1266,6 +1281,10 @@ export interface LikelihoodEstimatorResult {
   probabilityBasis: string[];
   bullishPts: number;
   bearishPts: number;
+  gateStatus: BmpGateStatus;
+  gateReason: string;
+  probabilityBaseline: 'CURRENT_PRICE';
+  probabilityMethod: 'ML_CALIBRATED_LOGISTIC' | 'HEURISTIC_VOL_TECH_CATALYST';
 }
 
 export function estimateBigMoveLikelihood(
@@ -1273,6 +1292,7 @@ export function estimateBigMoveLikelihood(
 ): LikelihoodEstimatorResult {
   const target = input.targetPct ?? 10;
   const horizon = Math.max(1, Math.min(10, input.horizonSessions ?? 3));
+  const minGateScore = input.minGateScore ?? 52;
   const basis: string[] = [];
 
   // 1. Real daily volatility baseline (prefers ATR% > annualized HV/√252 > intraday range%)
@@ -1295,7 +1315,6 @@ export function estimateBigMoveLikelihood(
     Number.isFinite(input.intradayRangePct) &&
     input.intradayRangePct > 0.3
   ) {
-    // Intraday range overstates close-to-close sigma slightly — scale by 0.65 (Parkinson-inspired)
     dailyVolPct = input.intradayRangePct * 0.65;
     volSource = `Day range est. σ ${dailyVolPct.toFixed(2)}%/day`;
   } else {
@@ -1304,118 +1323,190 @@ export function estimateBigMoveLikelihood(
   }
 
   const sigmaHorizon = Math.max(0.5, dailyVolPct * Math.sqrt(horizon));
-  const distUp = Math.max(0.5, input.remainingToPlusTargetPct);
-  const distDown = Math.max(0.5, Math.abs(input.remainingToMinusTargetPct));
+  const useCalibrated =
+    typeof input.calibratedProbUp === 'number' &&
+    Number.isFinite(input.calibratedProbUp) &&
+    typeof input.calibratedProbDown === 'number' &&
+    Number.isFinite(input.calibratedProbDown);
 
-  // Terminal-close normal CDF probability P(close reaches ±target% within horizon)
-  // Avoids inflating already-moved stocks into a flat 78% ceiling
-  const rawCloseUp = Math.min(0.68, Math.max(0.01, 1 - normalCdf(distUp / sigmaHorizon))) * 100;
-  const rawCloseDown = Math.min(0.68, Math.max(0.01, 1 - normalCdf(distDown / sigmaHorizon))) * 100;
-
-  let probUp = rawCloseUp;
-  let probDown = rawCloseDown;
-  basis.push(
-    `Close-target base (${volSource}, ${horizon}D σ=${sigmaHorizon.toFixed(1)}%): +${target}% room ${distUp.toFixed(1)}% → ${rawCloseUp.toFixed(1)}%, −${target}% room ${distDown.toFixed(1)}% → ${rawCloseDown.toFixed(1)}%.`
-  );
+  // FRESH-PRICE BASELINE: Prefer real walk-forward ML-calibrated intraday high/low touch odds
+  // when validated model is available; fall back to symmetric reflection-principle baseline otherwise.
+  const rawTouch = Math.min(0.45, Math.max(0.01, 2 * (1 - normalCdf(target / sigmaHorizon)))) * 100;
+  let probUp = useCalibrated ? (input.calibratedProbUp as number) : rawTouch;
+  let probDown = useCalibrated ? (input.calibratedProbDown as number) : rawTouch;
+  if (useCalibrated) {
+    basis.push(
+      `ML-calibrated ${horizon}D fresh-price ±${target}% intraday touch${
+        input.calibratedOosCount ? ` (n=${input.calibratedOosCount.toLocaleString('en-IN')} OOS` : ''
+      }${input.calibratedBrierNote ? `, ${input.calibratedBrierNote}` : ''}${
+        input.calibratedOosCount ? ')' : ''
+      }: +${target}% ${probUp.toFixed(1)}%, −${target}% ${probDown.toFixed(1)}%.`
+    );
+  } else {
+    basis.push(
+      `Fresh ±${target}% from current price (${volSource}, ${horizon}D σ=${sigmaHorizon.toFixed(1)}%): symmetric base ${rawTouch.toFixed(1)}% each side.`
+    );
+  }
 
   let bullScore = 0;
   let bearScore = 0;
   const drivers: string[] = [];
 
-  // 2. Volatility & Squeeze readiness (0..16 pts)
-  const volPts = Math.min(12, dailyVolPct * 2.1);
+  const move = input.currentMovementPct;
+  const clp = input.closeLocationPct;
+  const rsi = input.rsi14 ?? null;
+  const ret5 = input.return5dPct ?? null;
+  const rs20 = input.rsVsNiftyPct ?? null;
+  const trend: BmpTrendState = input.trendState ?? 'NEUTRAL';
+  const hasVerifiedBullCat = Boolean(input.catalyst?.verified && input.catalyst.direction === 'Positive');
+  const hasVerifiedBearCat = Boolean(input.catalyst?.verified && input.catalyst.direction === 'Negative');
+
+  // 2. Volatility & Squeeze readiness
+  const volPts = Math.min(12, dailyVolPct * 2.5);
   bullScore += volPts;
   bearScore += volPts;
   if (input.bbWidthPct !== null && input.bbWidthPct !== undefined && input.bbWidthPct < 11) {
-    probUp += 4;
-    probDown += 4;
-    bullScore += 6;
-    bearScore += 6;
-    drivers.push(`Tight squeeze (${input.bbWidthPct.toFixed(1)}% BB)`);
-    basis.push(`Bollinger squeeze (${input.bbWidthPct.toFixed(1)}% width): +4.0% expansion likelihood both sides.`);
+    probUp += 3.5;
+    probDown += 3.5;
+    bullScore += 5;
+    bearScore += 5;
+    drivers.push(`Squeeze ${input.bbWidthPct.toFixed(1)}% BB`);
+    basis.push(`Bollinger squeeze (${input.bbWidthPct.toFixed(1)}% width): +3.5% expansion likelihood both sides.`);
   }
 
-  // 3. Technical Structure (0..26 pts)
+  // 3. Technical Structure & Multi-Day Trend Alignment (1Y EMA20/50/200)
+  const tBull = input.technicalScoreBullish ?? 0;
+  const tBear = input.technicalScoreBearish ?? 0;
   if (input.hasTechnicalHistory) {
-    const tBull = input.technicalScoreBullish ?? 0;
-    const tBear = input.technicalScoreBearish ?? 0;
-    bullScore += tBull * 2.4;
-    bearScore += tBear * 2.4;
-    const techSkew = (tBull - tBear) * 1.4;
+    bullScore += tBull * 2.8;
+    bearScore += tBear * 2.8;
+    const techSkew = Math.max(-7, Math.min(10, (tBull - tBear) * 1.4));
     if (Math.abs(techSkew) >= 0.5) {
-      probUp += Math.max(-6, Math.min(10, techSkew));
-      probDown += Math.max(-6, Math.min(10, -techSkew));
+      probUp += techSkew;
+      probDown -= techSkew;
       basis.push(
-        `Technical confluence (Bull ${tBull}/10 vs Bear ${tBear}/10): ${techSkew >= 0 ? '+' : ''}${techSkew.toFixed(1)}% upside skew.`
+        `1Y Technical confluence (Bull ${tBull}/10 vs Bear ${tBear}/10): ${techSkew >= 0 ? '+' : ''}${techSkew.toFixed(1)}% skew.`
       );
     }
-    if (tBull >= 6 && tBull > tBear + 1) drivers.push(`Tech ${tBull}/10 bullish`);
-    if (tBear >= 6 && tBear > tBull + 1) drivers.push(`Tech ${tBear}/10 bearish`);
+
+    if (trend === 'STRONG_UP') {
+      probUp += 5;
+      probDown -= 2.5;
+      bullScore += 12;
+      bearScore -= 8;
+      drivers.push('EMA20>50>200 uptrend');
+      basis.push('Multi-EMA uptrend alignment (STRONG_UP): +5.0% upside bias.');
+    } else if (trend === 'UP') {
+      probUp += 2.5;
+      probDown -= 1.5;
+      bullScore += 7;
+      bearScore -= 4;
+      drivers.push('Uptrend >EMA20');
+      basis.push('Constructive uptrend (UP): +2.5% upside bias.');
+    } else if (trend === 'STRONG_DOWN') {
+      probDown += 5;
+      probUp -= 2.5;
+      bearScore += 12;
+      bullScore -= 8;
+      drivers.push('EMA20<50<200 downtrend');
+      basis.push('Multi-EMA downtrend alignment (STRONG_DOWN): +5.0% downside bias.');
+    } else if (trend === 'DOWN') {
+      probDown += 2.5;
+      probUp -= 1.5;
+      bearScore += 7;
+      bullScore -= 4;
+      drivers.push('Downtrend <EMA20');
+      basis.push('Weakening downtrend (DOWN): +2.5% downside bias.');
+    }
+
+    if (rs20 !== null && Number.isFinite(rs20)) {
+      if (rs20 > 3) {
+        probUp += 2.5;
+        bullScore += 4;
+        basis.push(`Relative strength vs NIFTY +${rs20.toFixed(1)}% (20D): +2.5% upside bias.`);
+      } else if (rs20 < -3) {
+        probDown += 2.5;
+        bearScore += 4;
+        basis.push(`Relative weakness vs NIFTY ${rs20.toFixed(1)}% (20D): +2.5% downside bias.`);
+      }
+    }
   }
 
-  // 4. Price momentum & close location within day range (0..18 pts)
-  const move = input.currentMovementPct;
-  const clp = input.closeLocationPct;
-  if (move >= 2.0 && move < target) {
-    const momBoost = Math.min(7, move * 0.9);
-    probUp += momBoost;
-    probDown -= momBoost * 0.4;
-    bullScore += Math.min(12, move * 1.6);
-    basis.push(`Upward momentum (+${move.toFixed(2)}%): +${momBoost.toFixed(1)}% upside skew.`);
-  } else if (move <= -2.0 && move > -target) {
-    const momBoost = Math.min(7, Math.abs(move) * 0.9);
-    probDown += momBoost;
-    probUp -= momBoost * 0.4;
-    bearScore += Math.min(12, Math.abs(move) * 1.6);
-    basis.push(`Downward momentum (${move.toFixed(2)}%): +${momBoost.toFixed(1)}% downside skew.`);
+  // 4. Sweet-Spot Early Momentum & Pre-Move Coiling (replaces chasing spikes!)
+  if (move >= 0.5 && move <= 3.8) {
+    const sweet = Math.min(5.5, 2.0 + move * 0.95);
+    probUp += sweet;
+    probDown -= sweet * 0.35;
+    bullScore += Math.min(10, 4 + move * 1.5);
+    basis.push(`Early bullish momentum (+${move.toFixed(2)}% sweet spot): +${sweet.toFixed(1)}% upside skew.`);
+  } else if (move <= -0.5 && move >= -3.8) {
+    const sweet = Math.min(5.5, 2.0 + Math.abs(move) * 0.95);
+    probDown += sweet;
+    probUp -= sweet * 0.35;
+    bearScore += Math.min(10, 4 + Math.abs(move) * 1.5);
+    basis.push(`Early bearish momentum (${move.toFixed(2)}% sweet spot): +${sweet.toFixed(1)}% downside skew.`);
+  } else if (Math.abs(move) < 0.5 && (input.bbWidthPct ?? 99) < 12) {
+    if (trend === 'STRONG_UP' || trend === 'UP') {
+      probUp += 2.5;
+      bullScore += 5;
+      basis.push('Coiled pre-move uptrend consolidation: +2.5% breakout skew.');
+    } else if (trend === 'STRONG_DOWN' || trend === 'DOWN') {
+      probDown += 2.5;
+      bearScore += 5;
+      basis.push('Coiled pre-move downtrend consolidation: +2.5% breakdown skew.');
+    }
   }
 
+  // Close quality within session range
   if (clp !== null && clp !== undefined && Number.isFinite(clp)) {
-    if (clp >= 78 && move > 0.5) {
-      probUp += 3;
-      bullScore += 6;
-      drivers.push(`Strong close (${clp.toFixed(0)}% of range)`);
-      basis.push(`Closed near day high (${clp.toFixed(0)}% of range): +3.0% upside bias.`);
-    } else if (clp <= 22 && move < -0.5) {
-      probDown += 3;
-      bearScore += 6;
-      drivers.push(`Weak close (${clp.toFixed(0)}% of range)`);
-      basis.push(`Closed near day low (${clp.toFixed(0)}% of range): +3.0% downside bias.`);
+    if (clp >= 65 && move >= 0) {
+      const cPts = clp >= 80 ? 3.5 : 2.0;
+      probUp += cPts;
+      bullScore += clp >= 80 ? 6 : 3.5;
+      drivers.push(`Close ${clp.toFixed(0)}% of range`);
+      basis.push(`Strong close location (${clp.toFixed(0)}% of range): +${cPts.toFixed(1)}% upside bias.`);
+    } else if (clp <= 35 && move <= 0) {
+      const cPts = clp <= 20 ? 3.5 : 2.0;
+      probDown += cPts;
+      bearScore += clp <= 20 ? 6 : 3.5;
+      drivers.push(`Weak close ${clp.toFixed(0)}% of range`);
+      basis.push(`Weak close location (${clp.toFixed(0)}% of range): +${cPts.toFixed(1)}% downside bias.`);
     }
   }
 
-  // 5. Volume, Delivery & F&O participation (0..16 pts)
-  if (input.relativeVolume !== null && input.relativeVolume !== undefined && input.relativeVolume >= 1.4) {
-    const rvBoost = Math.min(8, (input.relativeVolume - 1) * 3.5);
-    if (move >= 0) {
+  // 5. Volume, Delivery & F&O Liquidity conviction
+  if (input.relativeVolume !== null && input.relativeVolume !== undefined && input.relativeVolume >= 1.35) {
+    const rvBoost = Math.min(6, (input.relativeVolume - 1) * 3.0);
+    if (move >= 0 && (clp === null || clp === undefined || clp >= 55)) {
       probUp += rvBoost;
-      bullScore += Math.min(10, rvBoost * 1.3);
-    } else {
+      bullScore += Math.min(8, rvBoost * 1.3);
+      drivers.push(`RelVol ${input.relativeVolume.toFixed(1)}×`);
+      basis.push(`Accumulation volume (${input.relativeVolume.toFixed(2)}× 20D): +${rvBoost.toFixed(1)}% upside boost.`);
+    } else if (move < 0 && (clp === null || clp === undefined || clp <= 45)) {
       probDown += rvBoost;
-      bearScore += Math.min(10, rvBoost * 1.3);
+      bearScore += Math.min(8, rvBoost * 1.3);
+      drivers.push(`RelVol ${input.relativeVolume.toFixed(1)}×`);
+      basis.push(`Distribution volume (${input.relativeVolume.toFixed(2)}× 20D): +${rvBoost.toFixed(1)}% downside boost.`);
     }
-    drivers.push(`RelVol ${input.relativeVolume.toFixed(1)}×`);
-    basis.push(`Volume surge (${input.relativeVolume.toFixed(2)}× 20D avg): +${rvBoost.toFixed(1)}% ${move >= 0 ? 'upside' : 'downside'} momentum boost.`);
   }
 
   if (input.deliveryPct !== null && input.deliveryPct !== undefined && input.deliveryPct >= 50) {
-    if (move >= 0) {
+    if (move >= 0 && move <= 4.5) {
       probUp += 2.5;
       bullScore += 5;
       basis.push(`High delivery (${input.deliveryPct.toFixed(1)}%): +2.5% accumulation conviction.`);
-    } else {
+    } else if (move < 0 && move >= -4.5) {
       probDown += 2.5;
       bearScore += 5;
-      basis.push(`High delivery on selloff (${input.deliveryPct.toFixed(1)}%): +2.5% distribution conviction.`);
+      basis.push(`High delivery selloff (${input.deliveryPct.toFixed(1)}%): +2.5% distribution conviction.`);
     }
-    drivers.push(`Delivery ${input.deliveryPct.toFixed(0)}%`);
+    drivers.push(`Del ${input.deliveryPct.toFixed(0)}%`);
   }
 
   if (input.isFoEligible) {
     bullScore += 4;
     bearScore += 4;
   }
-
   if ((input.turnoverCr ?? 0) >= 25) {
     bullScore += 4;
     bearScore += 4;
@@ -1424,64 +1515,217 @@ export function estimateBigMoveLikelihood(
     bearScore += 2;
   }
 
-  // 6. Grounded Gemini / Official Catalyst boost (0..28 pts)
+  // 6. Grounded Catalyst boost (ONLY verified per-event disclosures get full credit)
   if (input.catalyst) {
-    const catBoost = input.catalyst.verified ? 14 : 7;
+    const catBoost = input.catalyst.verified ? 14 : 5;
     if (input.catalyst.direction === 'Positive') {
       probUp += catBoost;
-      probDown -= 2;
-      bullScore += input.catalyst.verified ? 26 : 14;
-      drivers.unshift(`Catalyst: ${input.catalyst.title.slice(0, 62)}`);
+      probDown -= 2.5;
+      bullScore += input.catalyst.verified ? 26 : 10;
+      drivers.unshift(`Catalyst: ${input.catalyst.title.slice(0, 56)}`);
       basis.push(
-        `${input.catalyst.verified ? 'Verified' : 'Reported'} positive catalyst: +${catBoost.toFixed(1)}% upside likelihood.`
+        `${input.catalyst.verified ? 'Verified' : 'Unverified/reported'} positive catalyst: +${catBoost.toFixed(1)}% upside likelihood.`
       );
     } else if (input.catalyst.direction === 'Negative') {
       probDown += catBoost;
-      probUp -= 2;
-      bearScore += input.catalyst.verified ? 26 : 14;
-      drivers.unshift(`Catalyst: ${input.catalyst.title.slice(0, 62)}`);
+      probUp -= 2.5;
+      bearScore += input.catalyst.verified ? 26 : 10;
+      drivers.unshift(`Catalyst: ${input.catalyst.title.slice(0, 56)}`);
       basis.push(
-        `${input.catalyst.verified ? 'Verified' : 'Reported'} negative catalyst: +${catBoost.toFixed(1)}% downside likelihood.`
+        `${input.catalyst.verified ? 'Verified' : 'Unverified/reported'} negative catalyst: +${catBoost.toFixed(1)}% downside likelihood.`
       );
     } else {
-      probUp += catBoost * 0.45;
-      probDown += catBoost * 0.45;
-      bullScore += 10;
-      bearScore += 10;
-      drivers.unshift(`Event: ${input.catalyst.title.slice(0, 62)}`);
-      basis.push(`Mixed/uncertain catalyst event: +${(catBoost * 0.45).toFixed(1)}% two-sided volatility boost.`);
+      probUp += catBoost * 0.35;
+      probDown += catBoost * 0.35;
+      bullScore += 6;
+      bearScore += 6;
+      drivers.unshift(`Event: ${input.catalyst.title.slice(0, 56)}`);
+      basis.push(`Mixed/uncertain event: +${(catBoost * 0.35).toFixed(1)}% two-sided volatility note.`);
     }
   }
 
-  // Clamp honestly (never claim 0% certainty or 90%+ guarantee)
-  const finalProbUp = Math.round(clamp(probUp, 1, 78) * 10) / 10;
-  const finalProbDown = Math.round(clamp(probDown, 1, 78) * 10) / 10;
+  // 7. Exhaustion, Mean-Reversion & Wick-Rejection Penalties
+  let bullExhaustionReason: string | null = null;
+  let bearExhaustionReason: string | null = null;
+
+  if (!hasVerifiedBullCat) {
+    if (move > 4.5) {
+      bullExhaustionReason = `Already extended +${move.toFixed(1)}% today — chasing pullback risk`;
+      probUp -= 7;
+      bullScore -= 16;
+    } else if (rsi !== null && rsi > 70) {
+      bullExhaustionReason = `Overbought RSI (${rsi.toFixed(1)}) — pullback risk`;
+      probUp -= 6;
+      bullScore -= 16;
+    } else if (ret5 !== null && ret5 > 14) {
+      bullExhaustionReason = `Extended 5D rally (+${ret5.toFixed(1)}%) — profit-booking risk`;
+      probUp -= 6;
+      bullScore -= 14;
+    } else if (input.upperWickRatio !== null && input.upperWickRatio !== undefined && input.upperWickRatio >= 0.5 && move > 0) {
+      bullExhaustionReason = `Heavy upper wick rejection (${Math.round(input.upperWickRatio * 100)}%)`;
+      probUp -= 4;
+      bullScore -= 12;
+    } else if (input.exhaustionFlag === 'OVERBOUGHT' || input.exhaustionFlag === 'EXTENDED_UP') {
+      bullExhaustionReason = input.exhaustionReason || 'Overextended upside setup';
+      probUp -= 6;
+      bullScore -= 14;
+    }
+  } else if (rsi !== null && rsi > 74) {
+    bullExhaustionReason = `Extreme RSI (${rsi.toFixed(1)}) even with catalyst`;
+    probUp -= 4;
+    bullScore -= 10;
+  }
+
+  if (!hasVerifiedBearCat) {
+    if (move < -4.5) {
+      bearExhaustionReason = `Already dropped ${move.toFixed(1)}% today — oversold bounce risk`;
+      probDown -= 7;
+      bearScore -= 16;
+    } else if (rsi !== null && rsi < 30) {
+      bearExhaustionReason = `Oversold RSI (${rsi.toFixed(1)}) — dead-cat bounce risk`;
+      probDown -= 6;
+      bearScore -= 16;
+    } else if (ret5 !== null && ret5 < -14) {
+      bearExhaustionReason = `Extended 5D selloff (${ret5.toFixed(1)}%) — short-covering risk`;
+      probDown -= 6;
+      bearScore -= 14;
+    } else if (input.lowerWickRatio !== null && input.lowerWickRatio !== undefined && input.lowerWickRatio >= 0.5 && move < 0) {
+      bearExhaustionReason = `Heavy lower wick absorption (${Math.round(input.lowerWickRatio * 100)}%)`;
+      probDown -= 4;
+      bearScore -= 12;
+    } else if (input.exhaustionFlag === 'OVERSOLD' || input.exhaustionFlag === 'EXTENDED_DOWN') {
+      bearExhaustionReason = input.exhaustionReason || 'Oversold downside setup';
+      probDown -= 6;
+      bearScore -= 14;
+    }
+  } else if (rsi !== null && rsi < 26) {
+    bearExhaustionReason = `Extreme RSI (${rsi.toFixed(1)}) even with catalyst`;
+    probDown -= 4;
+    bearScore -= 10;
+  }
+
+  if (bullExhaustionReason) basis.push(`Upside exhaustion penalty: ${bullExhaustionReason}.`);
+  if (bearExhaustionReason) basis.push(`Downside exhaustion penalty: ${bearExhaustionReason}.`);
+
+  // When ML-calibrated probabilities are active, keep them strictly faithful to out-of-sample
+  // logistic + Platt scaling (only layering an explicit verified live-catalyst shift).
+  let outProbUp = probUp;
+  let outProbDown = probDown;
+  if (useCalibrated) {
+    outProbUp = input.calibratedProbUp as number;
+    outProbDown = input.calibratedProbDown as number;
+    if (hasVerifiedBullCat) {
+      outProbUp += 12;
+      outProbDown = Math.max(0.5, outProbDown - 2);
+      basis.push('Verified positive catalyst overlay on ML baseline: +12.0% upside adjustment.');
+    } else if (hasVerifiedBearCat) {
+      outProbDown += 12;
+      outProbUp = Math.max(0.5, outProbUp - 2);
+      basis.push('Verified negative catalyst overlay on ML baseline: +12.0% downside adjustment.');
+    }
+  }
+
+  const finalProbUp = Math.round(clamp(outProbUp, 0.5, 95) * 10) / 10;
+  const finalProbDown = Math.round(clamp(outProbDown, 0.5, 95) * 10) / 10;
   const finalBullScore = Math.round(clamp(bullScore, 0, 100));
   const finalBearScore = Math.round(clamp(bearScore, 0, 100));
 
-  let direction: BmpDirectionVerdict;
-  let researchScore: number;
-  if (finalBullScore > finalBearScore + 4 && finalProbUp >= finalProbDown) {
-    direction = 'UP';
-    researchScore = finalBullScore;
-  } else if (finalBearScore > finalBullScore + 4 && finalProbDown > finalProbUp) {
-    direction = 'DOWN';
-    researchScore = finalBearScore;
-  } else if (finalProbUp - finalProbDown >= 4) {
-    direction = 'UP';
-    researchScore = finalBullScore;
-  } else if (finalProbDown - finalProbUp >= 4) {
-    direction = 'DOWN';
-    researchScore = finalBearScore;
-  } else {
+  // 8. STRICT DIRECTIONAL ALIGNMENT GATE
+  let direction: BmpDirectionVerdict = 'WATCH';
+  let researchScore = Math.max(finalBullScore, finalBearScore);
+  let gateStatus: BmpGateStatus = 'WATCH';
+  let gateReason = 'Neutral / waiting for cleaner pre-move alignment.';
+
+  const leansBull = finalBullScore >= finalBearScore && finalProbUp >= finalProbDown;
+  const leansBear = finalBearScore > finalBullScore && finalProbDown > finalProbUp;
+  const minProbEdge = useCalibrated ? 1.0 : 4.0;
+
+  if (!input.hasTechnicalHistory && !hasVerifiedBullCat && !hasVerifiedBearCat) {
     direction = 'WATCH';
-    researchScore = Math.max(finalBullScore, finalBearScore);
+    gateStatus = 'WATCH';
+    gateReason = 'EOD only — awaiting 1Y technical history or verified catalyst.';
+  } else if (leansBull) {
+    const bullTrendOk =
+      !input.hasTechnicalHistory ||
+      trend === 'STRONG_UP' ||
+      trend === 'UP' ||
+      hasVerifiedBullCat ||
+      (trend === 'NEUTRAL' && tBull >= 6.0 && tBull >= tBear + 2.0);
+    const bullCloseOk = clp === null || clp === undefined || clp >= 50 || hasVerifiedBullCat;
+    const bullDayOk = move >= -0.5 || hasVerifiedBullCat;
+    const bullTechEdge = !input.hasTechnicalHistory || hasVerifiedBullCat || tBull >= tBear + 1.5;
+
+    if (bullExhaustionReason) {
+      gateStatus = 'EXCLUDED_EXHAUSTED';
+      gateReason = bullExhaustionReason;
+      researchScore = Math.min(finalBullScore, 49);
+    } else if (!bullTrendOk || !bullCloseOk || !bullDayOk || !bullTechEdge) {
+      gateStatus = 'EXCLUDED_CONFLICT';
+      gateReason = !bullTrendOk
+        ? `Counter-trend (${trend}): blocked from Bullish list.`
+        : !bullDayOk
+        ? `Negative session (${move.toFixed(2)}%): blocked from Bullish list.`
+        : !bullCloseOk
+        ? `Weak close (${clp?.toFixed(0)}% of range): blocked from Bullish list.`
+        : `Technical conflict (Bull ${tBull}/10 vs Bear ${tBear}/10).`;
+      researchScore = Math.min(finalBullScore, 51);
+    } else if (finalBullScore < minGateScore || finalBullScore <= finalBearScore + 8 || finalProbUp - finalProbDown < minProbEdge) {
+      gateStatus = 'EXCLUDED_LOW_SCORE';
+      gateReason = `Below conviction gate (Score ${finalBullScore}/${minGateScore}, +10% ${finalProbUp}% vs −10% ${finalProbDown}%).`;
+    } else {
+      direction = 'UP';
+      researchScore = finalBullScore;
+      gateStatus = 'PASSED_BULL';
+      gateReason = `Passed aligned Bullish gate (${trend}${rsi !== null ? `, RSI ${rsi.toFixed(1)}` : ''}).`;
+    }
+  } else if (leansBear) {
+    const bearTrendOk =
+      !input.hasTechnicalHistory ||
+      trend === 'STRONG_DOWN' ||
+      trend === 'DOWN' ||
+      hasVerifiedBearCat ||
+      (trend === 'NEUTRAL' && tBear >= 6.0 && tBear >= tBull + 2.0);
+    const bearCloseOk = clp === null || clp === undefined || clp <= 50 || hasVerifiedBearCat;
+    const bearDayOk = move <= 0.5 || hasVerifiedBearCat;
+    const bearTechEdge = !input.hasTechnicalHistory || hasVerifiedBearCat || tBear >= tBull + 1.5;
+
+    if (bearExhaustionReason) {
+      gateStatus = 'EXCLUDED_EXHAUSTED';
+      gateReason = bearExhaustionReason;
+      researchScore = Math.min(finalBearScore, 49);
+    } else if (!bearTrendOk || !bearCloseOk || !bearDayOk || !bearTechEdge) {
+      gateStatus = 'EXCLUDED_CONFLICT';
+      gateReason = !bearTrendOk
+        ? `Counter-trend (${trend}): blocked from Bearish list.`
+        : !bearDayOk
+        ? `Positive session (+${move.toFixed(2)}%): blocked from Bearish list.`
+        : !bearCloseOk
+        ? `Strong close (${clp?.toFixed(0)}% of range): blocked from Bearish list.`
+        : `Technical conflict (Bear ${tBear}/10 vs Bull ${tBull}/10).`;
+      researchScore = Math.min(finalBearScore, 51);
+    } else if (finalBearScore < minGateScore || finalBearScore <= finalBullScore + 8 || finalProbDown - finalProbUp < minProbEdge) {
+      gateStatus = 'EXCLUDED_LOW_SCORE';
+      gateReason = `Below conviction gate (Score ${finalBearScore}/${minGateScore}, −10% ${finalProbDown}% vs +10% ${finalProbUp}%).`;
+    } else {
+      direction = 'DOWN';
+      researchScore = finalBearScore;
+      gateStatus = 'PASSED_BEAR';
+      gateReason = `Passed aligned Bearish gate (${trend}${rsi !== null ? `, RSI ${rsi.toFixed(1)}` : ''}).`;
+    }
+  } else if (
+    (finalBullScore > finalBearScore && finalProbDown > finalProbUp) ||
+    (finalBearScore > finalBullScore && finalProbUp >= finalProbDown)
+  ) {
+    direction = 'WATCH';
+    gateStatus = 'EXCLUDED_CONFLICT';
+    gateReason = `Conflicting trend & probability edge (Bull ${finalBullScore} / +10% ${finalProbUp}% vs Bear ${finalBearScore} / −10% ${finalProbDown}%).`;
+    researchScore = Math.min(Math.max(finalBullScore, finalBearScore), 51);
   }
 
   const confidenceTier: 'HIGH' | 'MEDIUM' | 'LOW' =
-    input.catalyst?.verified && input.hasTechnicalHistory
+    (hasVerifiedBullCat || hasVerifiedBearCat || useCalibrated) && input.hasTechnicalHistory
       ? 'HIGH'
-      : input.hasTechnicalHistory
+      : input.hasTechnicalHistory && (gateStatus === 'PASSED_BULL' || gateStatus === 'PASSED_BEAR')
       ? 'MEDIUM'
       : 'LOW';
 
@@ -1496,9 +1740,9 @@ export function estimateBigMoveLikelihood(
       ? 'Watchlist'
       : 'Low research priority';
 
-  // ATR-scaled realistic expected range over selected horizon
+  // ATR-scaled realistic expected range over selected horizon (from current price)
   const lowBand = Math.max(1.5, dailyVolPct * Math.sqrt(horizon) * 0.55);
-  const highBand = Math.min(24, dailyVolPct * Math.sqrt(horizon) * 1.65 + (input.catalyst?.verified ? 3.0 : 0));
+  const highBand = Math.min(24, dailyVolPct * Math.sqrt(horizon) * 1.65 + (hasVerifiedBullCat || hasVerifiedBearCat ? 3.0 : 0));
   const expectedMoveRange =
     direction === 'UP'
       ? `+${lowBand.toFixed(1)}% to +${highBand.toFixed(1)}%`
@@ -1506,19 +1750,21 @@ export function estimateBigMoveLikelihood(
       ? `−${highBand.toFixed(1)}% to −${lowBand.toFixed(1)}%`
       : `±${lowBand.toFixed(1)}% to ±${highBand.toFixed(1)}%`;
 
-  const absMove = Math.abs(move);
   let setupLabel: string;
-  if (input.catalyst?.verified && direction === 'UP') setupLabel = 'Bullish Catalyst Setup';
-  else if (input.catalyst?.verified && direction === 'DOWN') setupLabel = 'Bearish Catalyst Setup';
-  else if (absMove >= target) setupLabel = 'Already Moved ≥10%';
-  else if (direction === 'UP' && absMove >= 3) setupLabel = 'Early Bullish Momentum';
-  else if (direction === 'DOWN' && absMove >= 3) setupLabel = 'Early Bearish Momentum';
-  else if (direction === 'UP') setupLabel = 'Bullish Pre-Move Watch';
-  else if (direction === 'DOWN') setupLabel = 'Bearish Pre-Move Watch';
-  else setupLabel = 'Two-Way Volatility Watch';
+  if (hasVerifiedBullCat && direction === 'UP') setupLabel = 'Bullish Catalyst Setup';
+  else if (hasVerifiedBearCat && direction === 'DOWN') setupLabel = 'Bearish Catalyst Setup';
+  else if (gateStatus === 'EXCLUDED_EXHAUSTED') setupLabel = move >= 0 ? 'Overextended · Pullback Risk' : 'Oversold · Bounce Risk';
+  else if (gateStatus === 'EXCLUDED_CONFLICT') setupLabel = 'Conflicting Trend / Close';
+  else if (direction === 'UP' && move >= 1.5) setupLabel = 'Early Bullish Breakout';
+  else if (direction === 'DOWN' && move <= -1.5) setupLabel = 'Early Bearish Breakdown';
+  else if (direction === 'UP') setupLabel = 'Coiled Bullish Pre-Move';
+  else if (direction === 'DOWN') setupLabel = 'Coiled Bearish Pre-Move';
+  else setupLabel = 'Watch · Awaiting Alignment';
 
   const keyDriver =
-    drivers.length > 0
+    gateStatus === 'EXCLUDED_EXHAUSTED' || gateStatus === 'EXCLUDED_CONFLICT'
+      ? gateReason
+      : drivers.length > 0
       ? drivers.slice(0, 2).join(' · ')
       : `${volSource} · ${move >= 0 ? 'Positive' : 'Negative'} EOD flow`;
 
@@ -1536,6 +1782,10 @@ export function estimateBigMoveLikelihood(
     probabilityBasis: basis,
     bullishPts: finalBullScore,
     bearishPts: finalBearScore,
+    gateStatus,
+    gateReason,
+    probabilityBaseline: 'CURRENT_PRICE',
+    probabilityMethod: useCalibrated ? 'ML_CALIBRATED_LOGISTIC' : 'HEURISTIC_VOL_TECH_CATALYST',
   };
 }
 

@@ -58,7 +58,7 @@ const historyCache = new Map<string, CachedEntry<StockHistoryData>>();
 
 export async function fetchYahooChartRaw(
   yahooSymbol: string,
-  range: '5d' | '3mo',
+  range: '5d' | '3mo' | '1y',
   interval: '1d'
 ): Promise<YahooChartRawPayload | null> {
   if (!SAFE_YAHOO_RE.test(yahooSymbol)) return null;

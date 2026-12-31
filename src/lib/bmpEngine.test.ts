@@ -29,6 +29,14 @@ import {
 } from './bmpCore.ts';
 import { analyzeTechnicalSnapshot, calcEmaSeries, calcRsi14 } from './bmpTechnical.ts';
 import {
+  computeRocAuc,
+  evaluateSideMetrics,
+  fitLogisticWithPlatt,
+  predictCalibratedTouchProbs,
+  scoreLogisticModel,
+  trainWalkForwardCalibration,
+} from './bmpCalibrator.ts';
+import {
   BMP_IST_SCHEDULE,
   classifyMissedOpportunity,
   computeBacktestMetrics,
@@ -487,4 +495,247 @@ test('Heuristic big-move likelihood scales accurately with volatility, horizon, 
   assert.equal(coiledBull.confidenceTier, 'HIGH');
   assert.ok(coiledBull.probabilityBasis.length >= 4);
   assert.ok(coiledBull.researchScore > calm.researchScore + 30);
+});
+
+test('Direction fix: exhausted gainers/losers are EXCLUDED and fresh-price baseline removes +10% chasing bias', () => {
+  const pumpedBull = estimateBigMoveLikelihood({
+    currentMovementPct: 7.26,
+    remainingToPlusTargetPct: 2.6,
+    remainingToMinusTargetPct: -16.1,
+    horizonSessions: 3,
+    atrPct: 4.0,
+    rsi14: 72,
+    closeLocationPct: 90,
+    hasTechnicalHistory: true,
+    trendState: 'UP',
+    technicalScoreBullish: 6.0,
+    technicalScoreBearish: 1.0,
+    turnoverCr: 40,
+  });
+  assert.equal(pumpedBull.direction, 'WATCH');
+  assert.equal(pumpedBull.gateStatus, 'EXCLUDED_EXHAUSTED');
+  assert.equal(pumpedBull.probabilityBaseline, 'CURRENT_PRICE');
+  assert.ok(pumpedBull.probPlus10Pct < 35, `Expected fresh-price prob < 35%, got ${pumpedBull.probPlus10Pct}`);
+
+  const crashedBear = estimateBigMoveLikelihood({
+    currentMovementPct: -8.17,
+    remainingToPlusTargetPct: 19.8,
+    remainingToMinusTargetPct: -2.0,
+    horizonSessions: 3,
+    atrPct: 3.75,
+    rsi14: 19.1,
+    closeLocationPct: 12,
+    hasTechnicalHistory: true,
+    trendState: 'DOWN',
+    technicalScoreBullish: 0.5,
+    technicalScoreBearish: 6.0,
+    turnoverCr: 60,
+  });
+  assert.equal(crashedBear.direction, 'WATCH');
+  assert.equal(crashedBear.gateStatus, 'EXCLUDED_EXHAUSTED');
+  assert.ok(crashedBear.probMinus10Pct < 35, `Expected fresh-price prob < 35%, got ${crashedBear.probMinus10Pct}`);
+
+  // Fresh-price symmetry: equal inputs with different remaining distance vs yesterday yield identical base
+  const nearPrev = estimateBigMoveLikelihood({
+    currentMovementPct: 0.2,
+    remainingToPlusTargetPct: 2.0,
+    remainingToMinusTargetPct: -18.0,
+    horizonSessions: 3,
+    atrPct: 3.0,
+    hasTechnicalHistory: false,
+  });
+  const flatPrev = estimateBigMoveLikelihood({
+    currentMovementPct: 0.2,
+    remainingToPlusTargetPct: 9.8,
+    remainingToMinusTargetPct: -10.2,
+    horizonSessions: 3,
+    atrPct: 3.0,
+    hasTechnicalHistory: false,
+  });
+  assert.equal(nearPrev.probPlus10Pct, flatPrev.probPlus10Pct);
+  assert.equal(nearPrev.probMinus10Pct, flatPrev.probMinus10Pct);
+});
+
+test('Direction fix: clean aligned pre-move Bullish and Bearish setups PASS strict gates; conflicts stay WATCH', () => {
+  const alignedBull = estimateBigMoveLikelihood({
+    currentMovementPct: 1.8,
+    remainingToPlusTargetPct: 8.2,
+    remainingToMinusTargetPct: -11.8,
+    horizonSessions: 3,
+    atrPct: 3.1,
+    rsi14: 58,
+    closeLocationPct: 84,
+    relativeVolume: 1.6,
+    deliveryPct: 56,
+    rsVsNiftyPct: 4.5,
+    trendState: 'STRONG_UP',
+    hasTechnicalHistory: true,
+    technicalScoreBullish: 7.5,
+    technicalScoreBearish: 1.0,
+    isFoEligible: true,
+    turnoverCr: 80,
+  });
+  assert.equal(alignedBull.direction, 'UP');
+  assert.equal(alignedBull.gateStatus, 'PASSED_BULL');
+  assert.ok(alignedBull.probPlus10Pct > alignedBull.probMinus10Pct + 10);
+  assert.ok(alignedBull.researchScore >= 52);
+
+  const alignedBear = estimateBigMoveLikelihood({
+    currentMovementPct: -1.8,
+    remainingToPlusTargetPct: 11.8,
+    remainingToMinusTargetPct: -8.2,
+    horizonSessions: 3,
+    atrPct: 3.1,
+    rsi14: 42,
+    closeLocationPct: 16,
+    relativeVolume: 1.6,
+    deliveryPct: 56,
+    rsVsNiftyPct: -4.5,
+    trendState: 'STRONG_DOWN',
+    hasTechnicalHistory: true,
+    technicalScoreBullish: 1.0,
+    technicalScoreBearish: 7.5,
+    isFoEligible: true,
+    turnoverCr: 80,
+  });
+  assert.equal(alignedBear.direction, 'DOWN');
+  assert.equal(alignedBear.gateStatus, 'PASSED_BEAR');
+  assert.ok(alignedBear.probMinus10Pct > alignedBear.probPlus10Pct + 10);
+  assert.ok(alignedBear.researchScore >= 52);
+
+  const conflictBounce = estimateBigMoveLikelihood({
+    currentMovementPct: 2.1,
+    remainingToPlusTargetPct: 7.9,
+    remainingToMinusTargetPct: -12.1,
+    horizonSessions: 3,
+    atrPct: 3.0,
+    rsi14: 48,
+    closeLocationPct: 75,
+    trendState: 'STRONG_DOWN',
+    hasTechnicalHistory: true,
+    technicalScoreBullish: 5.0,
+    technicalScoreBearish: 3.0,
+    turnoverCr: 40,
+  });
+  assert.equal(conflictBounce.direction, 'WATCH');
+  assert.equal(conflictBounce.gateStatus, 'EXCLUDED_CONFLICT');
+});
+
+test('Technical analyzer flags oversold crashes without adding bullish trend points', () => {
+  const falling = Array.from({ length: 220 }, (_, i) => ({
+    date: `2026-${String(Math.floor(i / 28) + 1).padStart(2, '0')}-${String((i % 28) + 1).padStart(2, '0')}`,
+    open: 300 - i * 0.9,
+    high: 301 - i * 0.9,
+    low: 298 - i * 0.9,
+    close: 299 - i * 0.9,
+    volume: 100000 + i * 200,
+  }));
+  const snap = analyzeTechnicalSnapshot('CRASH', falling, 'imported');
+  assert.ok(snap.ema200 !== null);
+  assert.equal(snap.trendState, 'STRONG_DOWN');
+  assert.equal(snap.exhaustionFlag, 'OVERSOLD');
+  assert.equal(snap.technicalScoreBullish, 0);
+});
+
+test('ML calibrator: ROC-AUC, Platt logistic convergence, and reliability bin math', () => {
+  // Exact rank-order AUC checks
+  assert.equal(computeRocAuc([0.1, 0.2, 0.8, 0.9], [0, 0, 1, 1]), 1);
+  assert.equal(computeRocAuc([0.9, 0.8, 0.2, 0.1], [0, 0, 1, 1]), 0);
+  assert.equal(computeRocAuc([0.5, 0.5, 0.5, 0.5], [0, 1, 0, 1]), 0.5);
+
+  // Separable synthetic dataset: high feature 0 => y=1
+  const trainX: number[][] = [];
+  const trainY: Array<0 | 1> = [];
+  const calX: number[][] = [];
+  const calY: Array<0 | 1> = [];
+  for (let i = 0; i < 120; i++) {
+    const pos = i % 2 === 0;
+    const x = [pos ? 3 + (i % 5) * 0.1 : -3 - (i % 5) * 0.1, ((i * 7) % 11) - 5];
+    if (i < 80) {
+      trainX.push(x);
+      trainY.push(pos ? 1 : 0);
+    } else {
+      calX.push(x);
+      calY.push(pos ? 1 : 0);
+    }
+  }
+  const model = fitLogisticWithPlatt(trainX, trainY, calX, calY, ['f0', 'f1'], {
+    epochs: 120,
+    lr: 0.08,
+    l2: 0.01,
+  });
+  const pPos = scoreLogisticModel(model, [3.2, 0]);
+  const pNeg = scoreLogisticModel(model, [-3.2, 0]);
+  assert.ok(pPos > 0.75, `Expected positive score > 0.75, got ${pPos}`);
+  assert.ok(pNeg < 0.25, `Expected negative score < 0.25, got ${pNeg}`);
+
+  const metrics = evaluateSideMetrics([0.04, 0.08, 0.15, 0.30, 0.65, 0.85], [0, 0, 0, 0, 1, 1]);
+  assert.ok(metrics.brierScore < metrics.baselineBrierScore);
+  assert.equal(metrics.rocAuc, 1);
+  assert.ok(metrics.calibrationBins.length >= 4);
+});
+
+test('ML calibrator: walk-forward split respects strict chronological order and estimateBigMoveLikelihood uses calibrated probs', () => {
+  // Deterministic synthetic multi-stock candles with mild volatility regimes
+  const series = Array.from({ length: 6 }, (_, sIdx) => ({
+    symbol: `SYN${sIdx}`,
+    candles: Array.from({ length: 280 }, (_, d) => {
+      const date = new Date(Date.UTC(2024, 0, 1 + d)).toISOString().slice(0, 10);
+      const base = 100 + sIdx * 20 + Math.sin(d / 12 + sIdx) * 8;
+      const swing = (d % 9 === 0 && sIdx % 2 === 0) ? 12 : 1.5;
+      return {
+        date,
+        open: base,
+        high: base + swing,
+        low: Math.max(10, base - (d % 11 === 0 ? 11 : 1.2)),
+        close: base + (d % 2 === 0 ? 0.4 : -0.3),
+        volume: 100000 + d * 100,
+      };
+    }),
+  }));
+
+  const artifact = trainWalkForwardCalibration(series, {
+    targetPct: 10,
+    horizons: [1, 3, 5],
+    step: 4,
+  });
+  assert.ok(artifact.trainSamples > 0 && artifact.calSamples > 0 && artifact.oosSamples > 0);
+  const trainEnd = artifact.trainDateRange.split(' → ')[1];
+  const calStart = artifact.calDateRange.split(' → ')[0];
+  const calEnd = artifact.calDateRange.split(' → ')[1];
+  const testStart = artifact.testDateRange.split(' → ')[0];
+  assert.ok(trainEnd < calStart, `Expected purge gap: trainEnd=${trainEnd} < calStart=${calStart}`);
+  assert.ok(calEnd < testStart, `Expected purge gap: calEnd=${calEnd} < testStart=${testStart}`);
+
+  const pred = predictCalibratedTouchProbs(artifact, 3, new Array(17).fill(0));
+  assert.ok(pred.probPlusPct >= 0.5 && pred.probPlusPct <= 95);
+  assert.ok(pred.probMinusPct >= 0.5 && pred.probMinusPct <= 95);
+
+  // Verify estimateBigMoveLikelihood uses calibrated probabilities and sets ML_CALIBRATED_LOGISTIC
+  const est = estimateBigMoveLikelihood({
+    currentMovementPct: 1.5,
+    remainingToPlusTargetPct: 8.5,
+    remainingToMinusTargetPct: -11.5,
+    horizonSessions: 3,
+    atrPct: 3.1,
+    rsi14: 58,
+    closeLocationPct: 82,
+    relativeVolume: 1.4,
+    rsVsNiftyPct: 3.5,
+    trendState: 'STRONG_UP',
+    hasTechnicalHistory: true,
+    technicalScoreBullish: 7.0,
+    technicalScoreBearish: 1.0,
+    turnoverCr: 80,
+    calibratedProbUp: 24.5,
+    calibratedProbDown: 8.2,
+    calibratedOosCount: 15000,
+    calibratedBrierNote: 'Brier +0.061 / −0.054, AUC 0.78/0.79',
+  });
+  assert.equal(est.probabilityMethod, 'ML_CALIBRATED_LOGISTIC');
+  assert.equal(est.probPlus10Pct, 24.5);
+  assert.equal(est.probMinus10Pct, 8.2);
+  assert.equal(est.direction, 'UP');
+  assert.equal(est.gateStatus, 'PASSED_BULL');
+  assert.equal(est.confidenceTier, 'HIGH');
 });

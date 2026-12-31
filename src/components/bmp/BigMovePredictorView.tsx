@@ -57,6 +57,7 @@ import { BmpFundamentalsWorkbench } from './BmpFundamentalsWorkbench';
 import { BmpInvestigationPanel } from './BmpInvestigationPanel';
 import type {
   BmpAlertItem,
+  BmpCalibrationSummary,
   BmpCandidate,
   BmpEventCategory,
   BmpImmutablePrediction,
@@ -155,16 +156,27 @@ function isSafeHttpUrl(url: string): boolean {
   }
 }
 
+function formatTrendBadge(trend?: string): { label: string; cls: string } | null {
+  if (trend === 'STRONG_UP') return { label: 'EMA20>50>200', cls: 'e6-card-sage text-[var(--si-pos)]' };
+  if (trend === 'UP') return { label: 'Uptrend >EMA20', cls: 'e6-card-sage text-[var(--si-pos)]' };
+  if (trend === 'STRONG_DOWN') return { label: 'EMA20<50<200', cls: 'e6-card-rose text-[var(--si-neg)]' };
+  if (trend === 'DOWN') return { label: 'Downtrend <EMA20', cls: 'e6-card-rose text-[var(--si-neg)]' };
+  if (trend === 'NEUTRAL') return { label: 'Neutral EMA', cls: 'e6-well text-[var(--e6-muted)]' };
+  return null;
+}
+
 function LikelihoodBar({
   plusPct,
   minusPct,
   basis,
   horizonSessions,
+  calibrated,
 }: {
   plusPct: number | null;
   minusPct: number | null;
   basis?: string[];
   horizonSessions?: number;
+  calibrated?: boolean;
 }) {
   if (plusPct === null && minusPct === null) {
     return <span className="text-[10px] font-mono text-[var(--e6-muted)]">Insufficient data</span>;
@@ -172,8 +184,10 @@ function LikelihoodBar({
   const p = Math.max(0, Math.min(100, plusPct ?? 0));
   const m = Math.max(0, Math.min(100, minusPct ?? 0));
   const tooltip = basis && basis.length > 0
-    ? `${horizonSessions ?? 3}D heuristic basis:\n• ${basis.join('\n• ')}`
-    : 'Heuristic volatility/technical estimate';
+    ? `${horizonSessions ?? 3}D ${calibrated ? 'ML-calibrated intraday touch' : 'fresh-price'} basis (from current close):\n• ${basis.join('\n• ')}`
+    : calibrated
+      ? 'Walk-forward ML-calibrated intraday high/low touch probability'
+      : 'Fresh-price heuristic volatility/technical estimate';
   return (
     <div className="space-y-1 min-w-[132px]" title={tooltip}>
       <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
@@ -189,7 +203,7 @@ function LikelihoodBar({
         </div>
       </div>
       <div className="text-[9px] font-mono text-[var(--e6-muted)]">
-        Est. · {horizonSessions ?? 3}D horizon
+        {calibrated ? 'ML Touch' : 'Fresh from LTP'} · {horizonSessions ?? 3}D
       </div>
     </div>
   );
@@ -231,6 +245,7 @@ export function BigMovePredictorView({
   // Provider health & cloud persistence
   const [providers, setProviders] = useState<BmpProviderHealth[]>([]);
   const [importedCounts, setImportedCounts] = useState<Record<string, number>>({});
+  const [calibration, setCalibration] = useState<BmpCalibrationSummary | null>(null);
   const [presets, setPresets] = useState<BmpScannerPreset[]>([]);
   const [predictions, setPredictions] = useState<BmpImmutablePrediction[]>([]);
   const [outcomes, setOutcomes] = useState<BmpPredictionOutcome[]>([]);
@@ -262,9 +277,11 @@ export function BigMovePredictorView({
       const data = (await resp.json()) as {
         providers?: BmpProviderHealth[];
         importedCounts?: Record<string, number>;
+        calibration?: BmpCalibrationSummary | null;
       };
       if (data.providers) setProviders(data.providers);
       if (data.importedCounts) setImportedCounts(data.importedCounts);
+      if (data.calibration !== undefined) setCalibration(data.calibration);
     } catch {
       // Non-fatal
     }
@@ -305,7 +322,11 @@ export function BigMovePredictorView({
         });
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
-        setScanSummary(data.summary as BmpScanRunSummary);
+        const summaryData = data.summary as BmpScanRunSummary;
+        setScanSummary(summaryData);
+        if (summaryData.calibration !== undefined) {
+          setCalibration(summaryData.calibration ?? null);
+        }
         setQualifiedCandidates((data.qualifiedCandidates ?? []) as BmpCandidate[]);
         setBullishCandidates((data.bullishCandidates ?? []) as BmpCandidate[]);
         setBearishCandidates((data.bearishCandidates ?? []) as BmpCandidate[]);
@@ -601,12 +622,16 @@ export function BigMovePredictorView({
     triggerBrowserDownload(`bmp_scan_${clock.istDateIso}.csv`, csv, 'text/csv;charset=utf-8');
   };
 
+  const activeCalHorizon = calibration?.horizons[String(horizonSessions)] ?? calibration?.horizons['3'] ?? null;
+  const isCalValidated = calibration?.status === 'VALIDATED';
+
   const handleExportJson = () => {
     const payload = {
       exportedAt: new Date().toISOString(),
-      probabilityMethod: 'HEURISTIC_VOL_TECH_CATALYST',
+      probabilityMethod: isCalValidated ? 'ML_CALIBRATED_LOGISTIC' : 'HEURISTIC_VOL_TECH_CATALYST',
       horizonSessions,
-      probabilityNotice: BMP_PROBABILITY_NOTICE,
+      probabilityNotice: isCalValidated && calibration ? calibration.summaryText : BMP_PROBABILITY_NOTICE,
+      calibration,
       summary: scanSummary,
       qualifiedCandidates,
       bullishCandidates: activeBullish,
@@ -646,9 +671,26 @@ export function BigMovePredictorView({
               <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-mono font-bold e6-card-indigo text-[var(--si-violet)]">
                 v1.0 · &gt;{settings.targetMovementPct}% RESEARCH
               </span>
-              <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-mono e6-card-amber text-[var(--si-warn)]">
-                HEURISTIC EST. · NOT ML-CALIBRATED
-              </span>
+              {isCalValidated && calibration ? (
+                <button
+                  type="button"
+                  onClick={() => setSubsection('backtest')}
+                  title={`Walk-forward OOS validated on ${calibration.testDateRange}. Up Brier: ${activeCalHorizon?.upsideMetrics.brierScore.toFixed(4) ?? '—'} (Skill ${(activeCalHorizon?.upsideMetrics.brierSkillScore ?? 0) >= 0 ? '+' : ''}${((activeCalHorizon?.upsideMetrics.brierSkillScore ?? 0) * 100).toFixed(1)}%). Click to inspect Reliability Chart.`}
+                  className="px-2 py-0.5 rounded-[5px] text-[10px] font-mono font-bold e6-card-sage text-[var(--si-pos)] hover:opacity-90 cursor-pointer"
+                >
+                  ML-CALIBRATED · n={calibration.oosSamples.toLocaleString('en-IN')} OOS
+                  {activeCalHorizon ? ` · AUC ${activeCalHorizon.upsideMetrics.rocAuc.toFixed(2)}` : ''}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSubsection('backtest')}
+                  title="Walk-forward ML calibration has not been validated yet. Click to open Backtesting and train on 3Y history."
+                  className="px-2 py-0.5 rounded-[5px] text-[10px] font-mono e6-card-amber text-[var(--si-warn)] hover:opacity-90 cursor-pointer"
+                >
+                  UNVALIDATED · RECALIBRATE
+                </button>
+              )}
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-[var(--e6-muted)]">
               <span>{clock.istTime}</span>
@@ -772,7 +814,10 @@ export function BigMovePredictorView({
       <div className="e6-well px-3.5 py-2 flex items-center gap-2 text-[11px] text-[var(--e6-muted)]">
         <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-[var(--si-violet)]" />
         <span>
-          <strong className="text-[var(--e6-ink)]">Heuristic ±10% estimates — not yet ML-calibrated.</strong> Derived from real volatility, Yahoo Finance technicals, volume/delivery, and grounded disclosures (no fabricated filings or hit rates). Research tool only — no automatic trading.
+          <strong className="text-[var(--e6-ink)]">Fresh ±10% move from current price · 1Y trend &amp; exhaustion gated.</strong> Bullish &amp; Bearish lists strictly exclude overbought spikes, oversold crashes, and counter-trend conflicts.{' '}
+          {isCalValidated && calibration
+            ? `Intraday high/low touch probabilities ML-calibrated on ${calibration.symbolsTrained} NSE stocks (${calibration.oosSamples.toLocaleString('en-IN')} unseen OOS samples, ${calibration.testDateRange}).`
+            : 'Click "UNVALIDATED · RECALIBRATE" above to run 3Y walk-forward ML calibration.'}
         </span>
       </div>
 
@@ -812,19 +857,29 @@ export function BigMovePredictorView({
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
                   <span className="px-2 py-0.5 rounded-[5px] e6-well text-[var(--e6-ink)]">
-                    Horizon: {scanSummary.horizonSessions ?? horizonSessions}D
+                    Horizon: {scanSummary.horizonSessions ?? horizonSessions}D (LTP Base)
                   </span>
                   <span className="px-2 py-0.5 rounded-[5px] e6-well text-[var(--e6-ink)]">
-                    Tech Enriched: {scanSummary.technicalsEnrichedCount ?? 0}
+                    1Y Enriched: {scanSummary.technicalsEnrichedCount ?? 0}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-[5px] e6-card-amber text-[var(--si-warn)]">
+                    Filtered: {(scanSummary.excludedExhaustedCount ?? 0) + (scanSummary.excludedConflictCount ?? 0) + (scanSummary.excludedLowScoreCount ?? 0)}
                   </span>
                   <span className="px-2 py-0.5 rounded-[5px] e6-well text-[var(--e6-ink)]">
-                    Catalysts: {scanSummary.verifiedEventsDetected}
+                    Verified Catalysts: {scanSummary.verifiedEventsDetected}
                   </span>
                 </div>
               </div>
               <p className="text-sm text-[var(--e6-ink)] leading-relaxed">
                 {scanSummary.executiveSummary || scanSummary.note}
               </p>
+              {(scanSummary.excludedExhaustedCount !== undefined || scanSummary.excludedConflictCount !== undefined) && (
+                <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] font-mono text-[var(--e6-muted)]">
+                  <span>Exhausted/Extended filtered: <strong className="text-[var(--e6-ink)]">{scanSummary.excludedExhaustedCount ?? 0}</strong></span>
+                  <span>Trend-conflict filtered: <strong className="text-[var(--e6-ink)]">{scanSummary.excludedConflictCount ?? 0}</strong></span>
+                  <span>Low-conviction filtered: <strong className="text-[var(--e6-ink)]">{scanSummary.excludedLowScoreCount ?? 0}</strong></span>
+                </div>
+              )}
             </div>
           )}
 
@@ -866,9 +921,16 @@ export function BigMovePredictorView({
                                   <span className={`px-1.5 py-0.5 rounded-[4px] text-[9px] font-mono ${ev.cls}`}>
                                     {ev.label}
                                   </span>
+                                  {formatTrendBadge(c.trendState) && (
+                                    <span className={`px-1.5 py-0.5 rounded-[4px] text-[9px] font-mono ${formatTrendBadge(c.trendState)?.cls}`}>
+                                      {formatTrendBadge(c.trendState)?.label}
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[11px] text-[var(--e6-ink)] font-medium mt-0.5">
                                   {c.setupLabel || formatStatusLabel(c.confirmationStatus)}
+                                  {c.rsi14 !== null && c.rsi14 !== undefined ? ` · RSI ${c.rsi14.toFixed(0)}` : ''}
+                                  {c.rsVsNiftyPct !== null && c.rsVsNiftyPct !== undefined ? ` · RS ${c.rsVsNiftyPct >= 0 ? '+' : ''}${c.rsVsNiftyPct.toFixed(1)}%` : ''}
                                 </div>
                               </div>
                               <div className="text-right shrink-0">
@@ -887,6 +949,7 @@ export function BigMovePredictorView({
                                 minusPct={c.probMinus10Pct}
                                 basis={c.probabilityBasis}
                                 horizonSessions={c.horizonSessions ?? horizonSessions}
+                                calibrated={c.probabilityMethod === 'ML_CALIBRATED_LOGISTIC'}
                               />
                               <div className="text-right font-mono tabular-nums space-y-0.5">
                                 <div className="text-[var(--e6-ink)] font-semibold">
@@ -965,9 +1028,16 @@ export function BigMovePredictorView({
                                   <span className={`px-1.5 py-0.5 rounded-[4px] text-[9px] font-mono ${ev.cls}`}>
                                     {ev.label}
                                   </span>
+                                  {formatTrendBadge(c.trendState) && (
+                                    <span className={`px-1.5 py-0.5 rounded-[4px] text-[9px] font-mono ${formatTrendBadge(c.trendState)?.cls}`}>
+                                      {formatTrendBadge(c.trendState)?.label}
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[11px] text-[var(--e6-ink)] font-medium mt-0.5">
                                   {c.setupLabel || formatStatusLabel(c.confirmationStatus)}
+                                  {c.rsi14 !== null && c.rsi14 !== undefined ? ` · RSI ${c.rsi14.toFixed(0)}` : ''}
+                                  {c.rsVsNiftyPct !== null && c.rsVsNiftyPct !== undefined ? ` · RS ${c.rsVsNiftyPct >= 0 ? '+' : ''}${c.rsVsNiftyPct.toFixed(1)}%` : ''}
                                 </div>
                               </div>
                               <div className="text-right shrink-0">
@@ -986,6 +1056,7 @@ export function BigMovePredictorView({
                                 minusPct={c.probMinus10Pct}
                                 basis={c.probabilityBasis}
                                 horizonSessions={c.horizonSessions ?? horizonSessions}
+                                calibrated={c.probabilityMethod === 'ML_CALIBRATED_LOGISTIC'}
                               />
                               <div className="text-right font-mono tabular-nums space-y-0.5">
                                 <div className="text-[var(--e6-ink)] font-semibold">
@@ -1089,7 +1160,7 @@ export function BigMovePredictorView({
                   ['bullish', `Bullish (${activeBullish.length})`],
                   ['bearish', `Bearish (${activeBearish.length})`],
                   ['momentum', `Early Move (${earlyMomentum.length})`],
-                  ['watch', `Watch Universe (${watchUniverse.length})`],
+                  ['watch', `Watch / Filtered (${watchUniverse.length})`],
                 ] as const).map(([key, label]) => (
                   <button
                     key={key}
@@ -1155,11 +1226,15 @@ export function BigMovePredictorView({
                             >
                               {isBull ? '▲ Bullish' : isBear ? '▼ Bearish' : '◆ Watch'}
                             </div>
-                            <div className="text-[11px] font-medium text-[var(--e6-ink)] max-w-[145px] leading-snug">
+                            <div className="text-[11px] font-medium text-[var(--e6-ink)] max-w-[160px] leading-snug">
                               {c.setupLabel || formatStatusLabel(c.confirmationStatus)}
                             </div>
-                            <div className="text-[9px] font-mono text-[var(--e6-muted)]">
-                              {formatStatusLabel(c.confirmationStatus)}
+                            <div className="text-[9px] font-mono text-[var(--e6-muted)] flex flex-wrap gap-1 mt-0.5">
+                              {c.trendState && <span>{c.trendState.replace(/_/g, ' ')}</span>}
+                              {c.rsi14 !== null && c.rsi14 !== undefined && <span>· RSI {c.rsi14.toFixed(0)}</span>}
+                              {c.return5dPct !== null && c.return5dPct !== undefined && (
+                                <span>· 5D {c.return5dPct >= 0 ? '+' : ''}{c.return5dPct.toFixed(1)}%</span>
+                              )}
                             </div>
                           </td>
                           <td className="py-2.5 px-2 min-w-[76px]">
@@ -1198,7 +1273,7 @@ export function BigMovePredictorView({
                               {formatExactPct(c.currentMovementPct)}
                             </div>
                             <div className="text-[9px] text-[var(--e6-muted)]">
-                              to ±10%: {formatExactPct(c.remainingToPlus10Pct)} / {formatExactPct(c.remainingToMinus10Pct)}
+                              vs prev ±10%: {formatExactPct(c.remainingToPlus10Pct)} / {formatExactPct(c.remainingToMinus10Pct)}
                             </div>
                           </td>
                           <td className="py-2.5 px-2 max-w-[230px]">
@@ -1250,7 +1325,7 @@ export function BigMovePredictorView({
             )}
 
             <p className="text-[10px] text-[var(--e6-muted)] pt-2 border-t e6-divider">
-              Likelihoods are heuristic estimates from real ATR volatility, Yahoo Finance technicals, volume/delivery, and grounded catalysts over the selected session horizon — not yet ML-calibrated on 200+ out-of-sample outcomes.
+              Likelihoods measure a fresh ±10% move from the current close over the selected session horizon using 1Y ATR volatility, multi-EMA trend alignment, exhaustion gates, volume/delivery, and verified disclosures — not yet ML-calibrated on 200+ out-of-sample outcomes.
             </p>
           </div>
         </div>
@@ -1499,6 +1574,11 @@ export function BigMovePredictorView({
           importedCounts={importedCounts}
           onRefreshHealth={refreshHealth}
           onInspectSymbol={handleInspectSymbol}
+          calibration={calibration}
+          onCalibrationUpdated={(next) => {
+            setCalibration(next);
+            void refreshHealth();
+          }}
         />
       )}
 

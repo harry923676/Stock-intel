@@ -24,6 +24,15 @@ import {
 } from '../src/lib/bmpCore.ts';
 import { analyzeTechnicalSnapshot, type OhlcvCandle } from '../src/lib/bmpTechnical.ts';
 import {
+  extractFeaturesFromSnapshot,
+  predictCalibratedTouchProbs,
+} from '../src/lib/bmpCalibrator.ts';
+import {
+  getActiveCalibration,
+  getCalibrationSummary,
+  trainAndPersistCalibration,
+} from './bmpCalibrationService.ts';
+import {
   BMP_IST_SCHEDULE,
   classifyMissedOpportunity,
   computeBacktestMetrics,
@@ -31,6 +40,7 @@ import {
 } from '../src/lib/bmpAnalytics.ts';
 import type {
   BmpAiResearchReport,
+  BmpCalibrationSummary,
   BmpCandidate,
   BmpEventCategory,
   BmpImpactHorizon,
@@ -310,8 +320,9 @@ async function buildHealthSnapshot(): Promise<{
   clock: ReturnType<typeof getIstClockSnapshot>;
   lastScan: BmpScanRunSummary | null;
   importedCounts: Record<string, number>;
-  modelValidationStatus: 'NOT_VALIDATED';
+  modelValidationStatus: 'VALIDATED' | 'NOT_VALIDATED';
   probabilityNotice: string;
+  calibration: BmpCalibrationSummary | null;
 }> {
   const nowIso = new Date().toISOString();
   const clock = getIstClockSnapshot();
@@ -439,13 +450,17 @@ async function buildHealthSnapshot(): Promise<{
     },
   ];
 
+  const calibration = getCalibrationSummary();
+  const isValidated = calibration?.status === 'VALIDATED';
+
   return {
     providers,
     clock,
     lastScan: lastScanSummary,
     importedCounts: { ...importedCounts },
-    modelValidationStatus: 'NOT_VALIDATED',
-    probabilityNotice: BMP_PROBABILITY_NOTICE,
+    modelValidationStatus: isValidated ? 'VALIDATED' : 'NOT_VALIDATED',
+    probabilityNotice: isValidated ? calibration!.summaryText : BMP_PROBABILITY_NOTICE,
+    calibration,
   };
 }
 
@@ -466,6 +481,44 @@ bmpRouter.get('/schedule', (_req: Request, res: Response) => {
     schedulerConfigured: Boolean(process.env.BMP_SCHEDULER_SECRET),
     note: 'Browser-side timers stop when closed. Configure an external cron/Cloud Scheduler calling POST /api/bmp/scheduler/run with X-BMP-Scheduler-Secret for automated IST runs.',
   });
+});
+
+bmpRouter.get('/calibration', (_req: Request, res: Response) => {
+  const calibration = getCalibrationSummary();
+  res.json({
+    calibration,
+    status: calibration?.status ?? 'UNVALIDATED',
+  });
+});
+
+const trainCalibrationSchema = z.object({
+  targetPct: z.number().min(5).max(20).optional(),
+  step: z.number().int().min(1).max(5).optional(),
+});
+
+bmpRouter.post('/calibration/train', (req: Request, res: Response) => {
+  const parsed = trainCalibrationSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid calibration parameters.' });
+    return;
+  }
+  try {
+    const artifact = trainAndPersistCalibration({
+      targetPct: parsed.data.targetPct ?? 10,
+      horizons: [1, 3, 5],
+      step: parsed.data.step ?? 2,
+    });
+    const calibration = getCalibrationSummary();
+    res.json({
+      calibration,
+      status: artifact.status,
+      trainedAt: artifact.trainedAt,
+    });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Walk-forward ML calibration training failed.',
+    });
+  }
 });
 
 interface ScanRadarEvent {
@@ -562,21 +615,40 @@ Never fabricate company names, symbols, numbers, or URLs. Prioritize Level 1 NSE
   }
 }
 
+const CANDLE_CACHE_TTL_MS = 20 * 60 * 1000;
+const candleCache1y = new Map<string, { fetchedAt: number; candles: OhlcvCandle[] }>();
+
+async function fetchYahooCandlesCached(symbolWithSuffix: string, range: '1y' | '3mo' = '1y'): Promise<OhlcvCandle[]> {
+  const key = `${symbolWithSuffix}:${range}`;
+  const hit = candleCache1y.get(key);
+  if (hit && Date.now() - hit.fetchedAt < CANDLE_CACHE_TTL_MS) {
+    return hit.candles;
+  }
+  const raw = await fetchYahooChartRaw(symbolWithSuffix, range, '1d');
+  const candles = extractYahooCandles(raw);
+  if (candles.length >= 15) {
+    candleCache1y.set(key, { fetchedAt: Date.now(), candles });
+  }
+  return candles;
+}
+
 async function fetchTechnicalsBatch(
   symbols: Array<{ symbol: string; exchange: 'NSE' | 'BSE' | 'NSE+BSE' }>,
   niftyCandles: OhlcvCandle[]
 ) {
   const map = new Map<string, ReturnType<typeof analyzeTechnicalSnapshot>>();
-  const chunkSize = 8;
+  const chunkSize = 10;
   for (let i = 0; i < symbols.length; i += chunkSize) {
     const chunk = symbols.slice(i, i + chunkSize);
     await Promise.all(
       chunk.map(async (item) => {
         try {
           const suffix = item.exchange === 'BSE' ? '.BO' : '.NS';
-          const raw = await fetchYahooChartRaw(`${item.symbol}${suffix}`, '3mo', '1d');
-          const candles = extractYahooCandles(raw);
-          if (candles.length >= 15) {
+          let candles = await fetchYahooCandlesCached(`${item.symbol}${suffix}`, '1y');
+          if (candles.length < 15 && suffix === '.BO') {
+            candles = await fetchYahooCandlesCached(`${item.symbol}.NS`, '1y');
+          }
+          if (candles.length >= 20) {
             map.set(item.symbol, analyzeTechnicalSnapshot(item.symbol, candles, 'yahoo', niftyCandles));
           }
         } catch {
@@ -799,12 +871,16 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
         probPlus10Pct: baseEst.probPlus10Pct,
         probMinus10Pct: baseEst.probMinus10Pct,
         probabilityMethod: 'HEURISTIC_VOL_TECH_CATALYST',
+        probabilityBaseline: 'CURRENT_PRICE',
         probabilityBasis: baseEst.probabilityBasis,
         horizonSessions,
         dailyVolatilityPct: baseEst.dailyVolatilityPct,
         confidenceTier: baseEst.confidenceTier,
         setupLabel: baseEst.setupLabel,
         keyDriver: baseEst.keyDriver,
+        closeLocationPct,
+        gateStatus: baseEst.gateStatus,
+        gateReason: baseEst.gateReason,
         expectedMoveRange: baseEst.expectedMoveRange,
         expectedImpactHorizon: horizonSessions <= 1 ? 'Upcoming trading session' : 'Next 1–3 trading sessions',
         liquidityStatus: liqCheck.status,
@@ -835,31 +911,62 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
       }
     }
 
-    // Pick top liquid pre-move & early-momentum stocks with meaningful remaining room (< target - 1.5%)
-    const actionableCap = Math.max(2, settings.targetMovementPct - 1.5);
-    const notYetMoved = allEligiblePool.filter((c) => Math.abs(c.currentMovementPct) < actionableCap);
-    const bullSeed = [...notYetMoved]
-      .filter((c) => c.currentMovementPct > 0.3)
-      .sort((a, b) => (b.probPlus10Pct ?? 0) + b.researchScore * 0.4 - ((a.probPlus10Pct ?? 0) + a.researchScore * 0.4))
-      .slice(0, 8);
-    const bearSeed = [...notYetMoved]
-      .filter((c) => c.currentMovementPct < -0.3)
-      .sort((a, b) => (b.probMinus10Pct ?? 0) + b.researchScore * 0.4 - ((a.probMinus10Pct ?? 0) + a.researchScore * 0.4))
-      .slice(0, 8);
+    // Seed a BROADER, BALANCED pre-move & early-breakout liquid pool (~68 symbols)
+    // Avoids exclusively chasing already-pumped +7% / crashed -8% single-day movers!
+    const seedRankScore = (c: BmpCandidate) =>
+      (c.isFoEligible ? 25 : 0) +
+      Math.min(35, Math.log10(Math.max(1, c.turnoverCr)) * 14) +
+      ((c.deliveryPct ?? 0) >= 48 ? 14 : 0);
+
+    const coiledSeed = [...allEligiblePool]
+      .filter((c) => Math.abs(c.currentMovementPct) < 2.2)
+      .sort((a, b) => seedRankScore(b) - seedRankScore(a))
+      .slice(0, 20);
+
+    const earlyBullSeed = [...allEligiblePool]
+      .filter(
+        (c) =>
+          c.currentMovementPct >= 0.4 &&
+          c.currentMovementPct <= 4.3 &&
+          (c.closeLocationPct === null || c.closeLocationPct === undefined || c.closeLocationPct >= 55)
+      )
+      .sort(
+        (a, b) =>
+          seedRankScore(b) +
+          (b.closeLocationPct ?? 50) * 0.25 +
+          b.currentMovementPct * 3 -
+          (seedRankScore(a) + (a.closeLocationPct ?? 50) * 0.25 + a.currentMovementPct * 3)
+      )
+      .slice(0, 24);
+
+    const earlyBearSeed = [...allEligiblePool]
+      .filter(
+        (c) =>
+          c.currentMovementPct <= -0.4 &&
+          c.currentMovementPct >= -4.3 &&
+          (c.closeLocationPct === null || c.closeLocationPct === undefined || c.closeLocationPct <= 45)
+      )
+      .sort(
+        (a, b) =>
+          seedRankScore(b) +
+          (100 - (b.closeLocationPct ?? 50)) * 0.25 +
+          Math.abs(b.currentMovementPct) * 3 -
+          (seedRankScore(a) + (100 - (a.closeLocationPct ?? 50)) * 0.25 + Math.abs(a.currentMovementPct) * 3)
+      )
+      .slice(0, 24);
 
     const enrichMap = new Map<string, { symbol: string; exchange: 'NSE' | 'BSE' | 'NSE+BSE' }>();
-    for (const c of [...bullSeed, ...bearSeed]) {
+    for (const c of [...earlyBullSeed, ...earlyBearSeed, ...coiledSeed]) {
       enrichMap.set(c.symbol, { symbol: c.symbol, exchange: c.exchange });
     }
 
-    // Run Gemini Live Disclosure Discovery + NIFTY benchmark in parallel!
-    const [radarRes, rawNifty] = await Promise.all([
+    // Run Gemini Live Disclosure Discovery + NIFTY 50 1Y benchmark in parallel
+    const [radarRes, niftyCandles] = await Promise.all([
       includeAiCatalysts ? discoverLiveRadarCatalysts() : Promise.resolve({ events: [], sources: [], checked: false }),
-      fetchYahooChartRaw('^NSEI', '3mo', '1d').catch(() => null),
+      fetchYahooCandlesCached('^NSEI', '1y').catch(() => [] as OhlcvCandle[]),
     ]);
-    const niftyCandles = extractYahooCandles(rawNifty);
 
-    // Match live Gemini catalysts to NSE/BSE catalog symbols & queue for technical enrichment
+    // Match live Gemini catalysts to NSE/BSE catalog symbols & queue for 1Y technical enrichment
     const catalystBySymbol = new Map<string, ScanRadarEvent>();
     for (const ev of radarRes.events) {
       const sym = ev.symbol.toUpperCase();
@@ -872,38 +979,102 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
       }
     }
 
-    // Fetch real 3-month Yahoo Finance candles for top 20 selected candidates
-    const techTargets = Array.from(enrichMap.values()).slice(0, 20);
+    // Fetch cached 1-year Yahoo Finance candles for broader liquid pre-move pool (max 76)
+    const techTargets = Array.from(enrichMap.values()).slice(0, 76);
     const techMap = await fetchTechnicalsBatch(techTargets, niftyCandles);
 
-    // Re-score every enriched candidate (Yahoo OHLCV + Gemini Catalyst + EOD data!)
+    // Load active walk-forward ML calibration artifact if available & validated
+    const activeCal = getActiveCalibration();
+    const calSummary = activeCal ? getCalibrationSummary() : null;
+    const isCalValidated = Boolean(activeCal && activeCal.status === 'VALIDATED');
+
+    // Re-score every enriched candidate using 1Y trend, exhaustion, ML-calibrated touch baseline, and verified catalyst
     const enrichedSymbols = new Set<string>();
     const recomputeCandidate = (c: BmpCandidate): BmpCandidate => {
       const tech = techMap.get(c.symbol);
       const cat = catalystBySymbol.get(c.symbol.toUpperCase());
-      const intradayRangePct = c.prevClose > 0 && c.low > 0 && c.high >= c.low ? ((c.high - c.low) / c.prevClose) * 100 : null;
-      const closeLocationPct = c.high > c.low ? ((c.currentPrice - c.low) / (c.high - c.low)) * 100 : null;
 
+      // If Yahoo Finance already has a newer trading session than the EOD archive,
+      // sync price, 1D%, OHLC, and closeLocationPct to the SAME latest session
+      // so displayed % change and technical indicators never contradict each other.
+      const useNewerYahoo = Boolean(
+        tech && tech.candles.length >= 2 && tech.asOfDate > c.tradeDate && tech.close > 0
+      );
+      const lastBar = useNewerYahoo ? tech!.candles[tech!.candles.length - 1] : null;
+      const prevBar = useNewerYahoo ? tech!.candles[tech!.candles.length - 2] : null;
+      const effPrice = lastBar ? lastBar.close : c.currentPrice;
+      const effPrevClose = prevBar && prevBar.close > 0 ? prevBar.close : c.prevClose;
+      const effOpen = lastBar ? lastBar.open : c.open;
+      const effHigh = lastBar ? lastBar.high : c.high;
+      const effLow = lastBar ? lastBar.low : c.low;
+      const effDate = lastBar ? lastBar.date : c.tradeDate;
+      const effMovePct =
+        useNewerYahoo && effPrevClose > 0
+          ? ((effPrice - effPrevClose) / effPrevClose) * 100
+          : c.currentMovementPct;
+      const effRem = useNewerYahoo
+        ? calcRemainingMoveToTarget(effPrice, effPrevClose, settings.targetMovementPct)
+        : {
+            remainingToPlusTargetPct: c.remainingToPlus10Pct,
+            remainingToMinusTargetPct: c.remainingToMinus10Pct,
+          };
+
+      const intradayRangePct =
+        effPrevClose > 0 && effLow > 0 && effHigh >= effLow
+          ? ((effHigh - effLow) / effPrevClose) * 100
+          : null;
+      const closeLocationPct =
+        effHigh > effLow
+          ? ((effPrice - effLow) / (effHigh - effLow)) * 100
+          : tech?.closeLocationPct ?? null;
+
+      // STRICT per-event verification check (never inherit verification from unrelated batch citations!)
       const isVerifiedCat = Boolean(
-        cat && (cat.verificationStatus === 'OFFICIALLY_CONFIRMED' || cat.verificationStatus === 'INDEPENDENTLY_VERIFIED' || radarRes.sources.length > 0)
+        cat && (cat.verificationStatus === 'OFFICIALLY_CONFIRMED' || cat.verificationStatus === 'INDEPENDENTLY_VERIFIED')
       );
 
+      let calPred: { probPlusPct: number; probMinusPct: number; horizonUsed: number } | null = null;
+      let calBrierNote: string | null = null;
+      let calOosCount: number | null = null;
+      if (isCalValidated && activeCal && tech && tech.candleCount >= 20) {
+        const feats = extractFeaturesFromSnapshot(tech, {
+          currentPrice: effPrice,
+          currentMovementPct: effMovePct,
+          closeLocationPct,
+          upperWickRatio: tech.upperWickRatio,
+          lowerWickRatio: tech.lowerWickRatio,
+        });
+        calPred = predictCalibratedTouchProbs(activeCal, horizonSessions, feats);
+        const hInfo = activeCal.horizons[String(calPred.horizonUsed)];
+        if (hInfo) {
+          calOosCount = hInfo.upsideMetrics.oosCount;
+          calBrierNote = `Brier +${hInfo.upsideMetrics.brierScore.toFixed(4)} / −${hInfo.downsideMetrics.brierScore.toFixed(4)}, AUC ${hInfo.upsideMetrics.rocAuc.toFixed(2)}/${hInfo.downsideMetrics.rocAuc.toFixed(2)}`;
+        }
+      }
+
       const est = estimateBigMoveLikelihood({
-        currentMovementPct: c.currentMovementPct,
-        remainingToPlusTargetPct: c.remainingToPlus10Pct,
-        remainingToMinusTargetPct: c.remainingToMinus10Pct,
+        currentMovementPct: effMovePct,
+        remainingToPlusTargetPct: effRem.remainingToPlusTargetPct,
+        remainingToMinusTargetPct: effRem.remainingToMinusTargetPct,
         targetPct: settings.targetMovementPct,
         horizonSessions,
         atrPct: tech?.atrPct ?? null,
         intradayRangePct,
         historicalVolatilityPct: tech?.historicalVolatilityPct ?? null,
         closeLocationPct,
+        upperWickRatio: tech?.upperWickRatio ?? null,
+        lowerWickRatio: tech?.lowerWickRatio ?? null,
         relativeVolume: tech?.relativeVolume ?? null,
         deliveryPct: c.deliveryPct,
         isFoEligible: c.isFoEligible,
         rsi14: tech?.rsi14 ?? null,
         bbWidthPct: tech?.bbWidthPct ?? null,
         obvTrend: tech?.obvTrend ?? null,
+        return5dPct: tech?.return5dPct ?? null,
+        rsVsNiftyPct: tech?.rsVsNiftyPct ?? null,
+        trendState: tech?.trendState ?? null,
+        exhaustionFlag: tech?.exhaustionFlag ?? null,
+        exhaustionReason: tech?.exhaustionReason ?? null,
         technicalScoreBullish: tech?.technicalScoreBullish ?? null,
         technicalScoreBearish: tech?.technicalScoreBearish ?? null,
         hasTechnicalHistory: Boolean(tech && tech.candleCount >= 20),
@@ -916,6 +1087,11 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
             }
           : null,
         turnoverCr: c.turnoverCr,
+        minGateScore: settings.mode === 'STRICT' ? 60 : settings.mode === 'AGGRESSIVE' ? 46 : 52,
+        calibratedProbUp: calPred?.probPlusPct ?? null,
+        calibratedProbDown: calPred?.probMinusPct ?? null,
+        calibratedOosCount: calOosCount,
+        calibratedBrierNote: calBrierNote,
       });
 
       const dirTechScore =
@@ -925,13 +1101,14 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
             : tech.technicalScoreBullish
           : 0;
 
-      const sourceLinks = cat
-        ? radarRes.sources.slice(0, 3).map((src) => ({
-            title: src.title || new URL(src.url).hostname,
-            url: src.url,
-            tier: 2 as const,
-          }))
-        : [];
+      const sourceLinks =
+        cat && isVerifiedCat
+          ? radarRes.sources.slice(0, 3).map((src) => ({
+              title: src.title || new URL(src.url).hostname,
+              url: src.url,
+              tier: 2 as const,
+            }))
+          : [];
 
       const evidenceQuality = cat
         ? isVerifiedCat
@@ -943,17 +1120,29 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
 
       return {
         ...c,
+        currentPrice: effPrice,
+        prevClose: effPrevClose,
+        adjustedPrevClose: effPrevClose,
+        open: effOpen,
+        high: effHigh,
+        low: effLow,
+        tradeDate: effDate,
+        currentMovementPct: effMovePct,
+        remainingToPlus10Pct: effRem.remainingToPlusTargetPct,
+        remainingToMinus10Pct: effRem.remainingToMinusTargetPct,
+        dataKind: useNewerYahoo ? ('LIVE_MARKET' as const) : c.dataKind,
         predictedDirection: est.direction,
         eventCategory: cat?.category ?? null,
         eventTitle: cat?.title ?? null,
         eventTimestamp: cat?.publishedAt ?? null,
         technicalScore: dirTechScore,
-        fundamentalScore: cat ? (isVerifiedCat ? 18 : 10) : 0,
+        fundamentalScore: cat ? (isVerifiedCat ? 18 : 6) : 0,
         researchScore: est.researchScore,
         priorityBand: est.priorityBand,
         probPlus10Pct: est.probPlus10Pct,
         probMinus10Pct: est.probMinus10Pct,
-        probabilityMethod: 'HEURISTIC_VOL_TECH_CATALYST',
+        probabilityMethod: est.probabilityMethod,
+        probabilityBaseline: 'CURRENT_PRICE',
         probabilityBasis: est.probabilityBasis,
         horizonSessions,
         dailyVolatilityPct: est.dailyVolatilityPct,
@@ -965,12 +1154,22 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
         relativeVolume: tech?.relativeVolume ?? null,
         bbWidthPct: tech?.bbWidthPct ?? null,
         obvTrend: tech?.obvTrend ?? null,
+        ema20: tech?.ema20 ?? null,
+        ema50: tech?.ema50 ?? null,
+        ema200: tech?.ema200 ?? null,
+        return5dPct: tech?.return5dPct ?? null,
+        rsVsNiftyPct: tech?.rsVsNiftyPct ?? null,
+        closeLocationPct,
+        trendState: tech?.trendState ?? 'NEUTRAL',
+        exhaustionFlag: tech?.exhaustionFlag ?? 'NONE',
+        gateStatus: est.gateStatus,
+        gateReason: est.gateReason,
         expectedMoveRange: est.expectedMoveRange,
         evidenceQuality,
         sourceLinks,
         explanationSummary: cat
           ? `${cat.title} ${cat.materialityNote ? `— ${cat.materialityNote}` : ''}`.trim()
-          : est.keyDriver,
+          : est.gateReason || est.keyDriver,
         missingDataFields: [
           ...c.missingDataFields,
           ...(cat ? [] : ['verifiedCorporateCatalyst']),
@@ -984,39 +1183,62 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
       if (base) enrichedList.push(recomputeCandidate(base));
     }
 
-    // Build crisp ranked lists
+    const excludedExhaustedCount =
+      enrichedList.filter((c) => c.gateStatus === 'EXCLUDED_EXHAUSTED').length +
+      allEligiblePool.filter((c) => !enrichedSymbols.has(c.symbol) && Math.abs(c.currentMovementPct) > 4.5).length;
+    const excludedConflictCount = enrichedList.filter((c) => c.gateStatus === 'EXCLUDED_CONFLICT').length;
+    const excludedLowScoreCount = enrichedList.filter((c) => c.gateStatus === 'EXCLUDED_LOW_SCORE').length;
+
+    // STRICT directional lists: ONLY gate-passed aligned setups!
     const bullishCandidates = enrichedList
-      .filter((c) => c.predictedDirection === 'UP')
+      .filter((c) => c.gateStatus === 'PASSED_BULL' && c.predictedDirection === 'UP')
       .sort((a, b) => b.researchScore - a.researchScore || (b.probPlus10Pct ?? 0) - (a.probPlus10Pct ?? 0))
       .map((c, i) => ({ ...c, rank: i + 1 }));
 
     const bearishCandidates = enrichedList
-      .filter((c) => c.predictedDirection === 'DOWN')
+      .filter((c) => c.gateStatus === 'PASSED_BEAR' && c.predictedDirection === 'DOWN')
       .sort((a, b) => b.researchScore - a.researchScore || (b.probMinus10Pct ?? 0) - (a.probMinus10Pct ?? 0))
       .map((c, i) => ({ ...c, rank: i + 1 }));
 
-    // Combine non-enriched early momentum + watch stocks for breadth
-    const earlyMomentumCandidates = allEligiblePool
-      .filter((c) => !enrichedSymbols.has(c.symbol) && Math.abs(c.currentMovementPct) >= 2.5 && Math.abs(c.currentMovementPct) < settings.targetMovementPct)
-      .sort((a, b) => b.researchScore - a.researchScore || Math.abs(b.currentMovementPct) - Math.abs(a.currentMovementPct))
-      .slice(0, 45);
+    // Early momentum tab shows clean non-extended 1.5%..4.5% pre-move / early movers
+    const earlyMomentumCandidates = [
+      ...enrichedList.filter(
+        (c) =>
+          (c.gateStatus === 'PASSED_BULL' || c.gateStatus === 'PASSED_BEAR') &&
+          Math.abs(c.currentMovementPct) >= 1.5 &&
+          Math.abs(c.currentMovementPct) <= 4.5
+      ),
+      ...allEligiblePool
+        .filter(
+          (c) =>
+            !enrichedSymbols.has(c.symbol) &&
+            Math.abs(c.currentMovementPct) >= 1.8 &&
+            Math.abs(c.currentMovementPct) <= 4.5
+        )
+        .sort((a, b) => b.turnoverCr - a.turnoverCr)
+        .slice(0, 20),
+    ];
 
-    const qualifiedCandidates = [
-      ...enrichedList.sort((a, b) => b.researchScore - a.researchScore),
-      ...earlyMomentumCandidates.slice(0, 12),
-    ]
+    const qualifiedCandidates = [...bullishCandidates, ...bearishCandidates]
       .sort((a, b) => {
-        // Prioritize Gemini catalyst-backed items + highest score
-        const aBoost = a.eventTitle ? 12 : 0;
-        const bBoost = b.eventTitle ? 12 : 0;
+        const aBoost = a.eventTitle && a.evidenceQuality === 'OFFICIALLY_CONFIRMED' ? 12 : 0;
+        const bBoost = b.eventTitle && b.evidenceQuality === 'OFFICIALLY_CONFIRMED' ? 12 : 0;
         return b.researchScore + bBoost - (a.researchScore + aBoost);
       })
       .map((c, i) => ({ ...c, rank: i + 1 }));
 
-    const watchUniverse = allEligiblePool
+    // Watch / Filtered universe includes excluded/exhausted enriched stocks with exact reasons
+    const filteredEnriched = enrichedList
+      .filter((c) => c.gateStatus !== 'PASSED_BULL' && c.gateStatus !== 'PASSED_BEAR')
+      .sort((a, b) => b.researchScore - a.researchScore);
+
+    const extraLiquidWatch = allEligiblePool
       .filter((c) => !enrichedSymbols.has(c.symbol) && Math.abs(c.currentMovementPct) < 2.5 && c.turnoverCr >= settings.minMedianDailyTurnoverCr * 2)
       .sort((a, b) => b.turnoverCr - a.turnoverCr)
-      .slice(0, 35)
+      .slice(0, 20);
+
+    const watchUniverse = [...filteredEnriched, ...extraLiquidWatch]
+      .slice(0, 50)
       .map((c, i) => ({ ...c, rank: i + 1 }));
 
     missedOpportunities.sort((a, b) => Math.abs(b.dailyReturnPct) - Math.abs(a.dailyReturnPct));
@@ -1026,15 +1248,16 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
     const topBear = bearishCandidates[0];
 
     const executiveSummary = [
-      `Scanned ${universe.length.toLocaleString('en-IN')} deduplicated NSE/BSE stocks over a ${horizonSessions}-session window.`,
-      `Enriched ${techMap.size} top movers with real 3-month Yahoo Finance technicals${
-        radarRes.checked ? ` and found ${radarRes.events.length} live Gemini-grounded corporate disclosures` : ''
+      `Scanned ${universe.length.toLocaleString('en-IN')} deduplicated NSE/BSE stocks (${horizonSessions}D fresh-price baseline from current close).`,
+      `Enriched ${techMap.size} liquid pre-move stocks with 1-year Yahoo Finance history (EMA20/50/200, RSI, ADX, RS vs NIFTY)${
+        radarRes.checked ? ` and checked ${radarRes.events.length} live disclosures` : ''
       }.`,
+      `Gate passed: ${bullishCandidates.length} aligned Bullish, ${bearishCandidates.length} aligned Bearish (filtered ${excludedExhaustedCount} extended/exhausted, ${excludedConflictCount} trend-conflicting, ${excludedLowScoreCount} low-conviction).`,
       topBull
-        ? `Top Bullish: ${topBull.symbol} (Score ${topBull.researchScore}/100, Est. +10%: ${topBull.probPlus10Pct}%).`
+        ? `Top Bullish: ${topBull.symbol} (Score ${topBull.researchScore}/100, Fresh +10%: ${topBull.probPlus10Pct}%).`
         : '',
       topBear
-        ? `Top Bearish: ${topBear.symbol} (Score ${topBear.researchScore}/100, Est. −10%: ${topBear.probMinus10Pct}%).`
+        ? `Top Bearish: ${topBear.symbol} (Score ${topBear.researchScore}/100, Fresh −10%: ${topBear.probMinus10Pct}%).`
         : '',
     ]
       .filter(Boolean)
@@ -1049,7 +1272,9 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
       bseDate: cache.status.bseDate,
       foDate,
       totalStocksScanned: universe.length,
-      verifiedEventsDetected: radarRes.events.length,
+      verifiedEventsDetected: radarRes.events.filter(
+        (e) => e.verificationStatus === 'OFFICIALLY_CONFIRMED' || e.verificationStatus === 'INDEPENDENTLY_VERIFIED'
+      ).length,
       bullishCandidatesCount: bullishCandidates.length,
       bearishCandidatesCount: bearishCandidates.length,
       watchCandidatesCount: qualifiedCandidates.length + watchUniverse.length,
@@ -1061,14 +1286,21 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
       missingDataExcluded,
       alreadyMovedCount,
       activeAlertsCount: radarRes.events.filter((e) => e.direction === 'Positive' || e.direction === 'Negative').length,
-      modelValidationStatus: 'NOT_VALIDATED',
-      probabilityNotice:
-        'Heuristic likelihoods computed from real ATR volatility (barrier-touch scaling), technical confluence, volume/delivery, and grounded catalysts — not yet ML-calibrated on 200+ out-of-sample outcomes.',
+      modelValidationStatus: isCalValidated ? 'VALIDATED' : 'NOT_VALIDATED',
+      probabilityNotice: isCalValidated && calSummary
+        ? calSummary.summaryText
+        : 'Fresh-price heuristic likelihoods computed from 1Y ATR volatility, multi-EMA trend alignment, exhaustion gates, volume/delivery, and verified disclosures — not yet ML-calibrated on 200+ out-of-sample outcomes.',
       dataStatus: radarRes.checked ? 'DELAYED' : 'EOD_HISTORICAL',
       executiveSummary,
       aiCatalystsChecked: radarRes.checked,
       technicalsEnrichedCount: techMap.size,
       horizonSessions,
+      historyRange: '1y',
+      probabilityBaseline: 'CURRENT_PRICE',
+      excludedExhaustedCount,
+      excludedConflictCount,
+      excludedLowScoreCount,
+      calibration: calSummary,
       note: executiveSummary,
     };
     lastScanSummary = summary;
@@ -1078,10 +1310,9 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
       qualifiedCandidates,
       bullishCandidates,
       bearishCandidates,
-      earlyMomentumCandidates: [
-        ...enrichedList.filter((c) => Math.abs(c.currentMovementPct) >= 2.0 && Math.abs(c.currentMovementPct) < settings.targetMovementPct),
-        ...earlyMomentumCandidates,
-      ].slice(0, 60),
+      earlyMomentumCandidates: earlyMomentumCandidates
+        .filter((c, idx, arr) => arr.findIndex((x) => x.symbol === c.symbol) === idx)
+        .slice(0, 50),
       watchUniverse,
       corporateActionReview: excludedHighlights.slice(0, 25),
       missedOpportunities: missedOpportunities.slice(0, 80),
@@ -1089,7 +1320,7 @@ bmpRouter.post('/scan', async (req: Request, res: Response) => {
       radarSources: radarRes.sources,
       emptyMessage: qualifiedCandidates.length === 0 ? BMP_EMPTY_OPPORTUNITIES_MSG : undefined,
       disclaimer:
-        'Estimated ±10% likelihoods are transparent heuristic scores based on real ATR/range volatility, Yahoo Finance technicals, EOD volume/delivery, and live grounded disclosures — never guaranteed returns.',
+        'Fresh-price ±10% likelihoods measure movement from the current close using 1Y ATR volatility, multi-EMA trend alignment, exhaustion gates, volume/delivery, and verified disclosures — never guaranteed returns.',
     });
   } catch (err) {
     console.error('[/api/bmp/scan] Error:', err instanceof Error ? err.message : err);
@@ -1109,18 +1340,14 @@ bmpRouter.post('/analyze-stock', async (req: Request, res: Response) => {
   const primaryYahoo = `${symbol}${suffix}`;
 
   try {
-    const [rawStock, rawFallback, rawNifty, cache] = await Promise.all([
-      fetchYahooChartRaw(primaryYahoo, '3mo', '1d'),
-      suffix === '.NS' ? Promise.resolve(null) : fetchYahooChartRaw(`${symbol}.NS`, '3mo', '1d'),
-      fetchYahooChartRaw('^NSEI', '3mo', '1d'),
+    const [primaryCandles, fallbackCandles, niftyCandles, cache] = await Promise.all([
+      fetchYahooCandlesCached(primaryYahoo, '1y').catch(() => [] as OhlcvCandle[]),
+      suffix === '.NS' ? Promise.resolve([] as OhlcvCandle[]) : fetchYahooCandlesCached(`${symbol}.NS`, '1y').catch(() => [] as OhlcvCandle[]),
+      fetchYahooCandlesCached('^NSEI', '1y').catch(() => [] as OhlcvCandle[]),
       getScreenerCache(false).catch(() => null),
     ]);
 
-    let candles = extractYahooCandles(rawStock);
-    if (candles.length === 0 && rawFallback) {
-      candles = extractYahooCandles(rawFallback);
-    }
-    const niftyCandles = extractYahooCandles(rawNifty);
+    const candles = primaryCandles.length > 0 ? primaryCandles : fallbackCandles;
 
     const technical = analyzeTechnicalSnapshot(
       symbol,
@@ -1130,13 +1357,15 @@ bmpRouter.post('/analyze-stock', async (req: Request, res: Response) => {
     );
 
     const stockMeta = cache?.byKey.get(symbol) ?? null;
+    const calSummary = getCalibrationSummary();
 
     res.json({
       symbol,
       stockMeta,
       technical,
       checkedAt: new Date().toISOString(),
-      probabilityNotice: BMP_PROBABILITY_NOTICE,
+      probabilityNotice: calSummary?.status === 'VALIDATED' ? calSummary.summaryText : BMP_PROBABILITY_NOTICE,
+      calibration: calSummary,
     });
   } catch (err) {
     console.error('[/api/bmp/analyze-stock] Error:', err instanceof Error ? err.message : err);

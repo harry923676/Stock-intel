@@ -17,6 +17,24 @@ export type BmpConfirmationStatus =
   | 'LOCKED_CIRCUIT'
   | 'INSUFFICIENT_LIQUIDITY';
 
+export type BmpTrendState = 'STRONG_UP' | 'UP' | 'NEUTRAL' | 'DOWN' | 'STRONG_DOWN';
+
+export type BmpExhaustionFlag =
+  | 'NONE'
+  | 'OVERBOUGHT'
+  | 'OVERSOLD'
+  | 'EXTENDED_UP'
+  | 'EXTENDED_DOWN'
+  | 'WICK_REJECTION';
+
+export type BmpGateStatus =
+  | 'PASSED_BULL'
+  | 'PASSED_BEAR'
+  | 'EXCLUDED_EXHAUSTED'
+  | 'EXCLUDED_CONFLICT'
+  | 'EXCLUDED_LOW_SCORE'
+  | 'WATCH';
+
 export type BmpProviderHealthState =
   | 'CONNECTED'
   | 'NOT_CONFIGURED'
@@ -245,6 +263,17 @@ export interface BmpTechnicalSnapshot {
   historicalVolatilityPct: number | null;
   volatilityPercentile: number | null;
   rsVsNiftyPct: number | null;
+  rsVsNifty5dPct?: number | null;
+  return5dPct?: number | null;
+  return20dPct?: number | null;
+  ema20SlopePct?: number | null;
+  ema50SlopePct?: number | null;
+  closeLocationPct?: number | null;
+  upperWickRatio?: number | null;
+  lowerWickRatio?: number | null;
+  trendState?: BmpTrendState;
+  exhaustionFlag?: BmpExhaustionFlag;
+  exhaustionReason?: string | null;
   high20d: number | null;
   low20d: number | null;
   high52w: number | null;
@@ -344,7 +373,8 @@ export interface BmpCandidate {
   historicalHitRatePct: number | null;
   probPlus10Pct: number | null;
   probMinus10Pct: number | null;
-  probabilityMethod?: 'HEURISTIC_VOL_TECH_CATALYST' | 'UNVALIDATED';
+  probabilityMethod?: 'ML_CALIBRATED_LOGISTIC' | 'HEURISTIC_VOL_TECH_CATALYST' | 'UNVALIDATED';
+  probabilityBaseline?: 'CURRENT_PRICE';
   probabilityBasis?: string[];
   horizonSessions?: number;
   dailyVolatilityPct?: number | null;
@@ -356,6 +386,16 @@ export interface BmpCandidate {
   relativeVolume?: number | null;
   bbWidthPct?: number | null;
   obvTrend?: string | null;
+  ema20?: number | null;
+  ema50?: number | null;
+  ema200?: number | null;
+  return5dPct?: number | null;
+  rsVsNiftyPct?: number | null;
+  closeLocationPct?: number | null;
+  trendState?: BmpTrendState;
+  exhaustionFlag?: BmpExhaustionFlag;
+  gateStatus?: BmpGateStatus;
+  gateReason?: string;
   expectedMoveRange: string;
   expectedImpactHorizon: BmpImpactHorizon;
   liquidityStatus: 'PASS' | 'FAIL' | 'INSUFFICIENT_DATA';
@@ -394,14 +434,102 @@ export interface BmpScanRunSummary {
   missingDataExcluded: number;
   alreadyMovedCount: number;
   activeAlertsCount: number;
-  modelValidationStatus: 'NOT_VALIDATED';
+  modelValidationStatus: 'VALIDATED' | 'NOT_VALIDATED';
   probabilityNotice: string;
   dataStatus: 'LIVE' | 'DELAYED' | 'EOD_HISTORICAL' | 'UNAVAILABLE';
   executiveSummary?: string;
   aiCatalystsChecked?: boolean;
   technicalsEnrichedCount?: number;
   horizonSessions?: number;
+  historyRange?: '1y' | '3mo';
+  probabilityBaseline?: 'CURRENT_PRICE';
+  excludedExhaustedCount?: number;
+  excludedConflictCount?: number;
+  excludedLowScoreCount?: number;
+  calibration?: BmpCalibrationSummary | null;
   note: string;
+}
+
+export interface BmpCalibrationBin {
+  bucketLabel: string;
+  predictedMeanPct: number;
+  actualRatePct: number;
+  count: number;
+}
+
+export interface BmpLogisticModel {
+  featureNames: string[];
+  means: number[];
+  stds: number[];
+  weights: number[];
+  bias: number;
+  plattA: number;
+  plattB: number;
+}
+
+export interface BmpSideMetrics {
+  oosCount: number;
+  baseRatePct: number;
+  brierScore: number;
+  baselineBrierScore: number;
+  brierSkillScore: number;
+  logLoss: number;
+  rocAuc: number;
+  meanPredictedPct: number;
+  topDecileHitRatePct: number | null;
+  topDecileLift: number | null;
+  calibrationBins: BmpCalibrationBin[];
+}
+
+export interface BmpHorizonCalibration {
+  horizonSessions: number;
+  targetPct: number;
+  upside: BmpLogisticModel;
+  downside: BmpLogisticModel;
+  upsideMetrics: BmpSideMetrics;
+  downsideMetrics: BmpSideMetrics;
+}
+
+export interface BmpCalibrationArtifact {
+  version: string;
+  trainedAt: string;
+  status: 'VALIDATED' | 'UNVALIDATED';
+  targetDefinition: 'INTRADAY_HIGH_LOW_TOUCH';
+  symbolsTrained: number;
+  totalSamples: number;
+  trainSamples: number;
+  calSamples: number;
+  oosSamples: number;
+  trainDateRange: string;
+  calDateRange: string;
+  testDateRange: string;
+  horizons: Record<string, BmpHorizonCalibration>;
+  summaryText: string;
+}
+
+export interface BmpCalibrationSummary {
+  version: string;
+  trainedAt: string;
+  status: 'VALIDATED' | 'UNVALIDATED';
+  targetDefinition: 'INTRADAY_HIGH_LOW_TOUCH';
+  symbolsTrained: number;
+  totalSamples: number;
+  trainSamples: number;
+  calSamples: number;
+  oosSamples: number;
+  trainDateRange: string;
+  calDateRange: string;
+  testDateRange: string;
+  summaryText: string;
+  horizons: Record<
+    string,
+    {
+      horizonSessions: number;
+      targetPct: number;
+      upsideMetrics: BmpSideMetrics;
+      downsideMetrics: BmpSideMetrics;
+    }
+  >;
 }
 
 export interface BmpImmutablePrediction {

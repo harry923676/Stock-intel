@@ -310,6 +310,80 @@ export function formatDateTime(iso: string, tz: TimeZoneCode = 'IST'): string {
   return `${datePart} ${timePart} ${tz}`;
 }
 
+export type MarketSessionLabel = 'Pre-market' | 'Market Hours' | 'Post-market' | 'Weekend';
+
+export interface NewsTimestampMeta {
+  exact: string;
+  relativeAge: string;
+  isFresh: boolean;
+  session: MarketSessionLabel | null;
+  valid: boolean;
+}
+
+const FRESH_THRESHOLD_MS = 120 * 60 * 1000;
+
+export function formatRelativeAge(iso: string | null, nowMs: number = Date.now()): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const diffMs = nowMs - d.getTime();
+  if (diffMs < 60_000) return 'Just now';
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return `${Math.floor(days / 30)}mo ago`;
+}
+
+/**
+ * Always evaluates NSE/BSE market session in IST (Asia/Kolkata),
+ * independent of the user's display timezone setting.
+ */
+export function getMarketSessionContext(iso: string | null): MarketSessionLabel | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(d);
+  const weekday = parts.find((p) => p.type === 'weekday')?.value ?? '';
+  if (weekday === 'Sat' || weekday === 'Sun') return 'Weekend';
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  const totalMinutes = hour * 60 + minute;
+  if (totalMinutes < 9 * 60 + 15) return 'Pre-market';
+  if (totalMinutes <= 15 * 60 + 30) return 'Market Hours';
+  return 'Post-market';
+}
+
+export function formatNewsTimestampMeta(
+  iso: string | null,
+  tz: TimeZoneCode = 'IST',
+  nowMs: number = Date.now()
+): NewsTimestampMeta {
+  if (!iso) {
+    return { exact: 'Unavailable', relativeAge: '', isFresh: false, session: null, valid: false };
+  }
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) {
+    return { exact: 'Unavailable', relativeAge: '', isFresh: false, session: null, valid: false };
+  }
+  const diffMs = nowMs - d.getTime();
+  return {
+    exact: formatDateTime(iso, tz),
+    relativeAge: formatRelativeAge(iso, nowMs),
+    isFresh: diffMs >= -5 * 60_000 && diffMs <= FRESH_THRESHOLD_MS,
+    session: getMarketSessionContext(iso),
+    valid: true,
+  };
+}
+
 export function formatINR(value: number, decimals = 2): string {
   return `₹${value.toLocaleString('en-IN', {
     minimumFractionDigits: decimals,

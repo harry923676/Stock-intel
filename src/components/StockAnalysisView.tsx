@@ -35,7 +35,7 @@ import { formatQuoteBadge, type ResolvedQuote } from '../lib/quoteResolver';
 import type { NewsIntelligenceEvent, StockHistoryData, TimeZoneCode } from '../types/market';
 import { ImpactMeter } from './ImpactMeter';
 import { PriceChart } from './PriceChart';
-import { DirectionLabel, VerificationLabel } from './ui/Helpers';
+import { DirectionLabel, NewsTimestamp, PriceConfirmationBadge, VerificationLabel } from './ui/Helpers';
 
 type AnalysisTab =
   | 'overview'
@@ -263,6 +263,9 @@ export function StockAnalysisView({
             <p className="mt-2 text-sm text-[var(--e6-ink-2)] leading-relaxed max-w-3xl">
               {event.headline}
             </p>
+            <div className="mt-2 text-xs">
+              <NewsTimestamp publishedAt={event.publishedAt} timeZone={timeZone} />
+            </div>
           </div>
 
           <div className="flex flex-wrap lg:flex-col items-baseline lg:items-end gap-2 shrink-0 font-mono tabular-nums">
@@ -324,6 +327,34 @@ export function StockAnalysisView({
             )}
           </div>
         </div>
+
+        {/* Live Price-Confirmation Banner */}
+        {event.priceConfirmation && event.priceConfirmation !== 'UNAVAILABLE' && (
+          <div
+            className={`mt-4 p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+              event.priceConfirmation === 'CONFLICT'
+                ? 'border-[color-mix(in_srgb,var(--si-warn)_38%,transparent)] bg-[var(--si-warn-soft)]'
+                : event.priceConfirmation === 'CONFIRMED'
+                  ? 'border-[color-mix(in_srgb,var(--si-pos)_34%,transparent)] bg-[var(--si-pos-soft)]'
+                  : 'border-[var(--e6-edge)] bg-[var(--e6-pocket)]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <PriceConfirmationBadge
+                status={event.priceConfirmation}
+                rawDirection={event.rawNewsDirection}
+              />
+              <span className="text-[var(--e6-ink)] font-medium">
+                {event.confirmationNote}
+              </span>
+            </div>
+            {event.rawNewsDirection && event.rawNewsDirection !== event.impactDirection && (
+              <span className="font-mono text-[11px] text-[var(--e6-muted)]">
+                Raw News: {event.rawNewsDirection} → Effective: {event.impactDirection}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Strict Prediction Gate Banner */}
         {!gate.allowed && (
@@ -448,7 +479,9 @@ export function StockAnalysisView({
                   <div className="flex justify-between">
                     <span className="text-[var(--e6-muted)]">Market Cap</span>
                     <span className="font-mono font-semibold tabular-nums text-[var(--e6-ink)]">
-                      ₹{event.marketCapCr.toLocaleString('en-IN')} Cr
+                      {event.marketCapCr > 0
+                        ? `₹${event.marketCapCr.toLocaleString('en-IN')} Cr`
+                        : '—'}
                     </span>
                   </div>
                   <div className="flex justify-between">

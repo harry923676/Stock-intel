@@ -11,6 +11,9 @@ import {
   countIndependentSources,
   escapeCsvCell,
   formatDateDDMMMYYYY,
+  formatNewsTimestampMeta,
+  formatRelativeAge,
+  getMarketSessionContext,
   validateScenarioProbabilities,
 } from './quantEngine';
 import type { SourceReference, StockPredictionRecord } from '../types/market';
@@ -210,4 +213,46 @@ test('formatDateDDMMMYYYY formats IST properly and escapeCsvCell guards formulas
   assert.equal(formatDateDDMMMYYYY('2026-12-23T20:00:00Z', 'UTC'), '23-Dec-2026');
   assert.equal(escapeCsvCell('=SUM(A1:A2)'), `"'=SUM(A1:A2)"`);
   assert.equal(escapeCsvCell('Hello "World"'), `"Hello ""World"""`);
+});
+
+test('getMarketSessionContext enforces IST NSE/BSE hours independent of display timezone', () => {
+  // Wednesday 2026-12-30 IST boundaries
+  // 09:14 IST = 03:44 UTC -> Pre-market
+  assert.equal(getMarketSessionContext('2026-12-30T03:44:00Z'), 'Pre-market');
+  // 09:15 IST = 03:45 UTC -> Market Hours
+  assert.equal(getMarketSessionContext('2026-12-30T03:45:00Z'), 'Market Hours');
+  // 15:30 IST = 10:00 UTC -> Market Hours (inclusive)
+  assert.equal(getMarketSessionContext('2026-12-30T10:00:00Z'), 'Market Hours');
+  // 15:31 IST = 10:01 UTC -> Post-market
+  assert.equal(getMarketSessionContext('2026-12-30T10:01:00Z'), 'Post-market');
+  // Saturday 2026-12-26 11:00 IST = 05:30 UTC -> Weekend
+  assert.equal(getMarketSessionContext('2026-12-26T05:30:00Z'), 'Weekend');
+  // Session label stays Market Hours even when formatted in UTC or EST
+  const utcMeta = formatNewsTimestampMeta(
+    '2026-12-30T05:00:00Z',
+    'UTC',
+    Date.parse('2026-12-30T06:00:00Z')
+  );
+  assert.equal(utcMeta.session, 'Market Hours');
+  assert.equal(utcMeta.exact, '30-Dec-2026 05:00 UTC');
+  assert.equal(utcMeta.isFresh, true);
+});
+
+test('formatRelativeAge and formatNewsTimestampMeta handle rounding, Fresh cutoff, and invalid dates', () => {
+  const baseIso = '2026-12-31T08:00:00Z';
+  const baseMs = Date.parse(baseIso);
+  assert.equal(formatRelativeAge(baseIso, baseMs + 30_000), 'Just now');
+  assert.equal(formatRelativeAge(baseIso, baseMs + 14 * 60_000), '14m ago');
+  assert.equal(formatRelativeAge(baseIso, baseMs + 120 * 60_000), '2h ago');
+  assert.equal(formatRelativeAge(baseIso, baseMs + 36 * 60 * 60_000), '1d ago');
+
+  // Fresh cutoff is inclusive at 120m and false at 121m
+  assert.equal(formatNewsTimestampMeta(baseIso, 'IST', baseMs + 120 * 60_000).isFresh, true);
+  assert.equal(formatNewsTimestampMeta(baseIso, 'IST', baseMs + 121 * 60_000).isFresh, false);
+
+  // Invalid / null date fallback
+  const bad = formatNewsTimestampMeta('not-a-date', 'IST', baseMs);
+  assert.equal(bad.valid, false);
+  assert.equal(bad.exact, 'Unavailable');
+  assert.equal(bad.session, null);
 });

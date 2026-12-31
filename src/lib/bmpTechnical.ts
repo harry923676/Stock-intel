@@ -1,4 +1,4 @@
-import type { BmpTechnicalSnapshot } from '../types/bmp.ts';
+import type { BmpExhaustionFlag, BmpTechnicalSnapshot, BmpTrendState } from '../types/bmp.ts';
 
 export interface OhlcvCandle {
   date: string;
@@ -236,6 +236,17 @@ export function analyzeTechnicalSnapshot(
       historicalVolatilityPct: null,
       volatilityPercentile: null,
       rsVsNiftyPct: null,
+      rsVsNifty5dPct: null,
+      return5dPct: null,
+      return20dPct: null,
+      ema20SlopePct: null,
+      ema50SlopePct: null,
+      closeLocationPct: null,
+      upperWickRatio: null,
+      lowerWickRatio: null,
+      trendState: 'NEUTRAL',
+      exhaustionFlag: 'NONE',
+      exhaustionReason: null,
       high20d: null,
       low20d: null,
       high52w: null,
@@ -279,14 +290,109 @@ export function analyzeTechnicalSnapshot(
   const historicalVolatilityPct = calcHistoricalVolatilityPct(closes, 20);
   const volatilityPercentile = calcVolatilityPercentile(closes, 20);
 
+  const return5dPct =
+    valid.length >= 6 && valid[valid.length - 6].close > 0
+      ? ((last.close - valid[valid.length - 6].close) / valid[valid.length - 6].close) * 100
+      : null;
+  const return20dPct =
+    valid.length >= 21 && valid[valid.length - 21].close > 0
+      ? ((last.close - valid[valid.length - 21].close) / valid[valid.length - 21].close) * 100
+      : null;
+
   let rsVsNiftyPct: number | null = null;
-  if (niftyCandles && niftyCandles.length >= 21 && valid.length >= 21) {
-    const stockRet = ((valid[valid.length - 1].close - valid[valid.length - 21].close) / valid[valid.length - 21].close) * 100;
+  if (niftyCandles && niftyCandles.length >= 21 && return20dPct !== null) {
     const niftyRet =
       ((niftyCandles[niftyCandles.length - 1].close - niftyCandles[niftyCandles.length - 21].close) /
         niftyCandles[niftyCandles.length - 21].close) *
       100;
-    rsVsNiftyPct = stockRet - niftyRet;
+    rsVsNiftyPct = return20dPct - niftyRet;
+  }
+
+  let rsVsNifty5dPct: number | null = null;
+  if (niftyCandles && niftyCandles.length >= 6 && return5dPct !== null) {
+    const niftyRet5 =
+      ((niftyCandles[niftyCandles.length - 1].close - niftyCandles[niftyCandles.length - 6].close) /
+        niftyCandles[niftyCandles.length - 6].close) *
+      100;
+    rsVsNifty5dPct = return5dPct - niftyRet5;
+  }
+
+  const prevEma20 = ema20S.length >= 6 ? ema20S[ema20S.length - 6] : null;
+  const ema20SlopePct =
+    ema20 !== null && prevEma20 !== null && prevEma20 > 0 ? ((ema20 - prevEma20) / prevEma20) * 100 : null;
+  const prevEma50 = ema50S.length >= 6 ? ema50S[ema50S.length - 6] : null;
+  const ema50SlopePct =
+    ema50 !== null && prevEma50 !== null && prevEma50 > 0 ? ((ema50 - prevEma50) / prevEma50) * 100 : null;
+
+  const candleRange = last.high - last.low;
+  const closeLocationPct = candleRange > 0 ? ((last.close - last.low) / candleRange) * 100 : null;
+  const upperWickRatio =
+    candleRange > 0 ? (last.high - Math.max(last.open, last.close)) / candleRange : null;
+  const lowerWickRatio =
+    candleRange > 0 ? (Math.min(last.open, last.close) - last.low) / candleRange : null;
+
+  const last1dPct =
+    valid.length >= 2 && valid[valid.length - 2].close > 0
+      ? ((last.close - valid[valid.length - 2].close) / valid[valid.length - 2].close) * 100
+      : 0;
+
+  // Multi-timeframe EMA trend state
+  let trendState: BmpTrendState = 'NEUTRAL';
+  if (ema20 !== null && ema50 !== null) {
+    if (
+      last.close > ema20 &&
+      ema20 > ema50 &&
+      (ema200 !== null ? last.close > ema200 && ema50 >= ema200 * 0.99 : (ema50SlopePct ?? 0) >= 0)
+    ) {
+      trendState = 'STRONG_UP';
+    } else if (
+      last.close > ema20 &&
+      last.close >= ema50 * 0.99 &&
+      (ema20 >= ema50 * 0.985 || (ema20SlopePct ?? 0) > 0) &&
+      (ema200 === null || last.close >= ema200 * 0.97)
+    ) {
+      trendState = 'UP';
+    } else if (
+      last.close < ema20 &&
+      ema20 < ema50 &&
+      (ema200 !== null ? last.close < ema200 && ema50 <= ema200 * 1.01 : (ema50SlopePct ?? 0) <= 0)
+    ) {
+      trendState = 'STRONG_DOWN';
+    } else if (
+      last.close < ema20 &&
+      last.close <= ema50 * 1.01 &&
+      (ema20 <= ema50 * 1.015 || (ema20SlopePct ?? 0) < 0) &&
+      (ema200 === null || last.close <= ema200 * 1.03)
+    ) {
+      trendState = 'DOWN';
+    }
+  } else if (ema20 !== null) {
+    if (last.close > ema20 * 1.005 && (ema20SlopePct ?? 0) > 0) trendState = 'UP';
+    else if (last.close < ema20 * 0.995 && (ema20SlopePct ?? 0) < 0) trendState = 'DOWN';
+  }
+
+  // Exhaustion / mean-reversion risk detection
+  const distFromEma20Pct = ema20 !== null && ema20 > 0 ? ((last.close - ema20) / ema20) * 100 : 0;
+  let exhaustionFlag: BmpExhaustionFlag = 'NONE';
+  let exhaustionReason: string | null = null;
+  if (rsi14 !== null && (rsi14 >= 72 || (last1dPct >= 5.5 && rsi14 >= 66))) {
+    exhaustionFlag = 'OVERBOUGHT';
+    exhaustionReason = `Overbought RSI (${rsi14.toFixed(1)}) — pullback risk`;
+  } else if (rsi14 !== null && (rsi14 <= 28 || (last1dPct <= -5.5 && rsi14 <= 34))) {
+    exhaustionFlag = 'OVERSOLD';
+    exhaustionReason = `Oversold RSI (${rsi14.toFixed(1)}) — bounce risk`;
+  } else if ((return5dPct !== null && return5dPct >= 14) || distFromEma20Pct >= 10) {
+    exhaustionFlag = 'EXTENDED_UP';
+    exhaustionReason = `Extended rally (5D ${return5dPct?.toFixed(1) ?? '—'}%, +${distFromEma20Pct.toFixed(1)}% above EMA20)`;
+  } else if ((return5dPct !== null && return5dPct <= -14) || distFromEma20Pct <= -10) {
+    exhaustionFlag = 'EXTENDED_DOWN';
+    exhaustionReason = `Extended selloff (5D ${return5dPct?.toFixed(1) ?? '—'}%, ${distFromEma20Pct.toFixed(1)}% below EMA20)`;
+  } else if (upperWickRatio !== null && upperWickRatio >= 0.55 && last1dPct > 0.5) {
+    exhaustionFlag = 'WICK_REJECTION';
+    exhaustionReason = `Heavy upper wick rejection (${Math.round(upperWickRatio * 100)}% of day range)`;
+  } else if (lowerWickRatio !== null && lowerWickRatio >= 0.55 && last1dPct < -0.5) {
+    exhaustionFlag = 'WICK_REJECTION';
+    exhaustionReason = `Heavy lower wick absorption (${Math.round(lowerWickRatio * 100)}% of day range)`;
   }
 
   const last20 = valid.slice(-20);
@@ -308,97 +414,121 @@ export function analyzeTechnicalSnapshot(
   const volumeContraction = avgVol20 !== null && avgVol20 > 0 && last5AvgVol < avgVol20 * 0.72;
   const obvTrend = calcObvTrend(valid);
 
-  // Bullish & Bearish technical setup identification (0..10 transparent score)
+  // Bullish & Bearish directional technical scores (0..10, NO counter-trend RSI noise)
   const bullishSetups: string[] = [];
   const bearishSetups: string[] = [];
   let bullScore = 0;
   let bearScore = 0;
 
   if (bb.widthPct !== null && bb.widthPct < 10) {
-    bullishSetups.push(`Tight Bollinger compression (${bb.widthPct.toFixed(1)}% width)`);
-    bearishSetups.push(`Tight Bollinger compression (${bb.widthPct.toFixed(1)}% width)`);
-    bullScore += 1;
-    bearScore += 1;
-  }
-  if (volumeContraction) {
-    bullishSetups.push('Volume contraction / base drying up');
+    bullishSetups.push(`Tight Bollinger squeeze (${bb.widthPct.toFixed(1)}% width)`);
+    bearishSetups.push(`Tight Bollinger squeeze (${bb.widthPct.toFixed(1)}% width)`);
     bullScore += 0.5;
+    bearScore += 0.5;
   }
-  if (ema20 !== null && ema50 !== null) {
-    if (last.close > ema20 && ema20 > ema50) {
-      bullishSetups.push('Price > EMA20 > EMA50 aligned uptrend');
-      bullScore += 2;
-    } else if (last.close < ema20 && ema20 < ema50) {
-      bearishSetups.push('Price < EMA20 < EMA50 aligned downtrend');
-      bearScore += 2;
+  if (volumeContraction && trendState === 'UP') {
+    bullishSetups.push('Quiet pullback / volume contraction in uptrend');
+    bullScore += 0.5;
+  } else if (volumeContraction && trendState === 'STRONG_UP') {
+    bullishSetups.push('Tight base / volume contraction in strong uptrend');
+    bullScore += 0.75;
+  }
+
+  // EMA 20 / 50 / 200 trend hierarchy
+  if (trendState === 'STRONG_UP') {
+    bullishSetups.push(
+      ema200 !== null ? 'Price > EMA20 > EMA50 & > EMA200 aligned uptrend' : 'Price > EMA20 > EMA50 aligned uptrend'
+    );
+    bullScore += ema200 !== null ? 3.0 : 2.5;
+  } else if (trendState === 'UP') {
+    bullishSetups.push('Price holding above rising EMA20');
+    bullScore += 1.75;
+  } else if (trendState === 'STRONG_DOWN') {
+    bearishSetups.push(
+      ema200 !== null ? 'Price < EMA20 < EMA50 & < EMA200 aligned downtrend' : 'Price < EMA20 < EMA50 aligned downtrend'
+    );
+    bearScore += ema200 !== null ? 3.0 : 2.5;
+  } else if (trendState === 'DOWN') {
+    bearishSetups.push('Price trading below falling EMA20');
+    bearScore += 1.75;
+  }
+
+  if (adx14 !== null && adx14 >= 20) {
+    if (trendState === 'STRONG_UP' || trendState === 'UP') {
+      bullishSetups.push(`Trending ADX (${adx14.toFixed(1)}) confirming uptrend`);
+      bullScore += 0.5;
+    } else if (trendState === 'STRONG_DOWN' || trendState === 'DOWN') {
+      bearishSetups.push(`Trending ADX (${adx14.toFixed(1)}) confirming downtrend`);
+      bearScore += 0.5;
     }
-  } else if (ema20 !== null) {
-    if (last.close > ema20) bullScore += 1;
-    else bearScore += 1;
   }
 
-  if (resistance !== null && last.close >= resistance * 0.995) {
+  if (resistance !== null && last.close >= resistance * 0.99 && (closeLocationPct === null || closeLocationPct >= 50)) {
     bullishSetups.push('Near / breaking above 20-day resistance');
-    bullScore += 2;
+    bullScore += 1.5;
   }
-  if (support !== null && last.close <= support * 1.005) {
+  if (support !== null && last.close <= support * 1.01 && (closeLocationPct === null || closeLocationPct <= 50)) {
     bearishSetups.push('Near / breaking below 20-day support');
-    bearScore += 2;
+    bearScore += 1.5;
   }
 
-  if (relativeVolume !== null && relativeVolume >= 1.5) {
+  if (relativeVolume !== null && relativeVolume >= 1.35) {
     const prevC = valid.length >= 2 ? valid[valid.length - 2].close : last.open;
-    if (last.close >= prevC) {
-      bullishSetups.push(`Relative volume expansion (${relativeVolume.toFixed(2)}×) on up-move`);
-      bullScore += 1.5;
-    } else {
-      bearishSetups.push(`Distribution volume spike (${relativeVolume.toFixed(2)}×) on down-move`);
-      bearScore += 1.5;
+    if (last.close >= prevC && (closeLocationPct === null || closeLocationPct >= 55)) {
+      bullishSetups.push(`Accumulation volume (${relativeVolume.toFixed(2)}×) with strong close`);
+      bullScore += 1.25;
+    } else if (last.close < prevC && (closeLocationPct === null || closeLocationPct <= 45)) {
+      bearishSetups.push(`Distribution volume (${relativeVolume.toFixed(2)}×) with weak close`);
+      bearScore += 1.25;
     }
   }
 
   if (obvTrend === 'Rising') {
     bullishSetups.push('Rising On-Balance Volume accumulation');
-    bullScore += 1;
+    bullScore += 1.0;
   } else if (obvTrend === 'Falling') {
     bearishSetups.push('Falling On-Balance Volume distribution');
-    bearScore += 1;
+    bearScore += 1.0;
   }
 
   if (macdRes.histogram !== null) {
-    if (macdRes.histogram > 0) {
+    const macdEps = Math.max(1e-4, last.close * 1e-4);
+    if (macdRes.histogram > macdEps) {
       bullishSetups.push('Positive MACD histogram momentum');
-      bullScore += 1;
-    } else {
+      bullScore += 1.0;
+    } else if (macdRes.histogram < -macdEps) {
       bearishSetups.push('Negative MACD histogram momentum');
-      bearScore += 1;
+      bearScore += 1.0;
     }
   }
 
+  // Healthy momentum RSI only (NO counter-trend points for extreme RSI < 25 or > 78!)
   if (rsi14 !== null) {
-    if (rsi14 >= 52 && rsi14 <= 72) {
-      bullishSetups.push(`Constructive RSI (${rsi14.toFixed(1)})`);
-      bullScore += 1;
-    } else if (rsi14 <= 48 && rsi14 >= 28) {
-      bearishSetups.push(`Weakening RSI (${rsi14.toFixed(1)})`);
-      bearScore += 1;
-    } else if (rsi14 > 78) {
-      bearishSetups.push(`Overextended RSI (${rsi14.toFixed(1)}) — exhaustion risk`);
-      bearScore += 1;
-    } else if (rsi14 < 25) {
-      bullishSetups.push(`Oversold RSI (${rsi14.toFixed(1)}) — bounce watch`);
-      bullScore += 0.5;
+    if (rsi14 >= 50 && rsi14 <= 69) {
+      bullishSetups.push(`Healthy bullish RSI (${rsi14.toFixed(1)})`);
+      bullScore += 1.0;
+    } else if (rsi14 <= 50 && rsi14 >= 31) {
+      bearishSetups.push(`Healthy bearish RSI (${rsi14.toFixed(1)})`);
+      bearScore += 1.0;
+    } else if (rsi14 > 70) {
+      bullishSetups.push(`Warning: Overextended RSI (${rsi14.toFixed(1)}) — pullback risk`);
+    } else if (rsi14 < 30) {
+      bearishSetups.push(`Warning: Oversold RSI (${rsi14.toFixed(1)}) — bounce risk`);
     }
   }
 
   if (rsVsNiftyPct !== null) {
-    if (rsVsNiftyPct > 3) {
+    if (rsVsNiftyPct > 2.5) {
       bullishSetups.push(`Outperforming NIFTY 50 by +${rsVsNiftyPct.toFixed(1)}% (20D)`);
-      bullScore += 1;
-    } else if (rsVsNiftyPct < -3) {
+      bullScore += 1.0;
+    } else if (rsVsNiftyPct < -2.5) {
       bearishSetups.push(`Underperforming NIFTY 50 by ${rsVsNiftyPct.toFixed(1)}% (20D)`);
-      bearScore += 1;
+      bearScore += 1.0;
     }
+  }
+  if (rsVsNifty5dPct !== null) {
+    if (rsVsNifty5dPct > 1.5) bullScore += 0.5;
+    else if (rsVsNifty5dPct < -1.5) bearScore += 0.5;
   }
 
   const enrichedCandles = valid.slice(-90).map((c, idx, arr) => {
@@ -440,6 +570,17 @@ export function analyzeTechnicalSnapshot(
     historicalVolatilityPct,
     volatilityPercentile,
     rsVsNiftyPct,
+    rsVsNifty5dPct,
+    return5dPct,
+    return20dPct,
+    ema20SlopePct,
+    ema50SlopePct,
+    closeLocationPct,
+    upperWickRatio,
+    lowerWickRatio,
+    trendState,
+    exhaustionFlag,
+    exhaustionReason,
     high20d,
     low20d,
     high52w,

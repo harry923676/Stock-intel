@@ -285,7 +285,14 @@ export function BmpInvestigationPanel({
             </div>
           </div>
           <div className="e6-well p-3 text-xs text-[var(--e6-ink)]">
-            <strong>{candidate.probabilityMethod === 'HEURISTIC_VOL_TECH_CATALYST' ? 'Heuristic estimate — not yet ML-calibrated.' : `${BMP_PROBABILITY_NOTICE}.`}</strong> {candidate.explanationSummary}
+            <strong>
+              {candidate.probabilityMethod === 'ML_CALIBRATED_LOGISTIC'
+                ? 'ML-calibrated (3Y walk-forward intraday touch).'
+                : candidate.probabilityMethod === 'HEURISTIC_VOL_TECH_CATALYST'
+                  ? 'Heuristic estimate — not yet ML-calibrated.'
+                  : `${BMP_PROBABILITY_NOTICE}.`}
+            </strong>{' '}
+            {candidate.explanationSummary}
           </div>
         </section>
 
@@ -297,7 +304,9 @@ export function BmpInvestigationPanel({
                 Probability &amp; Score Breakdown ({candidate.horizonSessions ?? 3}-Session Horizon)
               </h3>
               <p className="text-[11px] text-[var(--e6-muted)]">
-                Heuristic close-target estimate from real volatility, technical confluence, volume/delivery, and matched corporate disclosures.
+                {candidate.probabilityMethod === 'ML_CALIBRATED_LOGISTIC'
+                  ? 'Walk-forward Platt-calibrated logistic probability of an intraday ±10% high/low touch from current close, layered with verified disclosure checks.'
+                  : 'Heuristic close-target estimate from real volatility, technical confluence, volume/delivery, and matched corporate disclosures.'}
               </p>
             </div>
             <div className="flex items-center gap-1.5 font-mono text-[10px]">

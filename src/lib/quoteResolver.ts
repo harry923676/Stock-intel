@@ -1,5 +1,10 @@
 import type { ScreenerStock } from './screenerEngine';
-import type { NewsIntelligenceEvent } from '../types/market';
+import type {
+  ImpactDirection,
+  NewsIntelligenceEvent,
+  PricedInStatus,
+  PriceConfirmationStatus,
+} from '../types/market';
 
 export type QuoteSource = 'live' | 'market' | 'eod' | 'none';
 
@@ -230,10 +235,92 @@ export function overlayLiveScreenerStocks(
   });
 }
 
+export interface PriceConfirmationResult {
+  priceConfirmation: PriceConfirmationStatus;
+  effectiveDirection: ImpactDirection;
+  confirmationNote: string;
+  pricedInOverride?: PricedInStatus;
+}
+
+/**
+ * Pure price-confirmation gate reconciling a catalyst's immutable raw news
+ * sentiment against real exchange price change. Prevents Positive tags on
+ * falling stocks and Negative tags on rising stocks.
+ */
+export function evaluatePriceConfirmation(
+  rawDirection: ImpactDirection,
+  dayChangePct: number,
+  hasQuote: boolean,
+  thresholdPct = 0.25
+): PriceConfirmationResult {
+  if (!hasQuote || !Number.isFinite(dayChangePct)) {
+    return {
+      priceConfirmation: 'UNAVAILABLE',
+      effectiveDirection: rawDirection,
+      confirmationNote: 'Exchange quote pending — price reaction not yet confirmed.',
+    };
+  }
+
+  const moveStr = `${dayChangePct >= 0 ? '+' : ''}${dayChangePct.toFixed(2)}%`;
+
+  if (rawDirection === 'Positive') {
+    if (dayChangePct >= thresholdPct) {
+      return {
+        priceConfirmation: 'CONFIRMED',
+        effectiveDirection: 'Positive',
+        confirmationNote: `Price confirms positive catalyst (${moveStr}).`,
+      };
+    }
+    if (dayChangePct <= -thresholdPct) {
+      return {
+        priceConfirmation: 'CONFLICT',
+        effectiveDirection: 'Mixed',
+        confirmationNote: `News: Positive · Price: ${moveStr} (Sell-the-news / Priced-In conflict).`,
+        pricedInOverride: 'Possibly fully priced in',
+      };
+    }
+    return {
+      priceConfirmation: 'AWAITING',
+      effectiveDirection: 'Positive',
+      confirmationNote: `News: Positive · Price flat (${moveStr}), awaiting follow-through.`,
+    };
+  }
+
+  if (rawDirection === 'Negative') {
+    if (dayChangePct <= -thresholdPct) {
+      return {
+        priceConfirmation: 'CONFIRMED',
+        effectiveDirection: 'Negative',
+        confirmationNote: `Price confirms negative catalyst (${moveStr}).`,
+      };
+    }
+    if (dayChangePct >= thresholdPct) {
+      return {
+        priceConfirmation: 'CONFLICT',
+        effectiveDirection: 'Mixed',
+        confirmationNote: `News: Negative · Price: ${moveStr} (Short-covering / Priced-In conflict).`,
+        pricedInOverride: 'Possible market overreaction',
+      };
+    }
+    return {
+      priceConfirmation: 'AWAITING',
+      effectiveDirection: 'Negative',
+      confirmationNote: `News: Negative · Price flat (${moveStr}), awaiting follow-through.`,
+    };
+  }
+
+  return {
+    priceConfirmation: Math.abs(dayChangePct) < thresholdPct ? 'AWAITING' : 'CONFIRMED',
+    effectiveDirection: rawDirection,
+    confirmationNote: `${rawDirection} disclosure · Price ${moveStr}.`,
+  };
+}
+
 /**
  * Overlays real resolved quotes onto catalyst event records without mutating
  * the source dataset. Re-anchors estimated price targets & scenarios to the
- * verified exchange price when available so INR ranges match CMP.
+ * verified exchange price when available and dynamically evaluates the
+ * live price-confirmation gate.
  */
 export function applyQuotesToEvents(
   events: NewsIntelligenceEvent[],
@@ -241,14 +328,21 @@ export function applyQuotesToEvents(
 ): NewsIntelligenceEvent[] {
   return events.map((ev) => {
     const upper = ev.symbol.toUpperCase();
+    const rawNewsDirection = ev.rawNewsDirection ?? ev.impactDirection;
     const quote = resolvedQuotes[upper];
     if (!quote || quote.source === 'none' || quote.price <= 0) {
+      const check = evaluatePriceConfirmation(rawNewsDirection, 0, false);
       return {
         ...ev,
+        rawNewsDirection,
+        priceConfirmation: check.priceConfirmation,
+        confirmationNote: check.confirmationNote,
         quoteSource: 'none',
         resolvedSymbol: resolveQuerySymbol(upper),
       };
     }
+
+    const check = evaluatePriceConfirmation(rawNewsDirection, quote.changePct, true);
 
     const expectedPriceLow =
       ev.expectedPctLow !== null ? round2(quote.price * (1 + ev.expectedPctLow / 100)) : null;
@@ -267,6 +361,15 @@ export function applyQuotesToEvents(
       ...ev,
       currentPrice: quote.price,
       dayChangePct: quote.changePct,
+      rawNewsDirection,
+      impactDirection: check.effectiveDirection,
+      priceConfirmation: check.priceConfirmation,
+      confirmationNote: check.confirmationNote,
+      pricedInStatus: check.pricedInOverride ?? ev.pricedInStatus,
+      pricedInExplanation:
+        check.priceConfirmation === 'CONFLICT'
+          ? `${check.confirmationNote} Excluded from pure Positive/Negative rankings until live price aligns with the headline.`
+          : ev.pricedInExplanation,
       quoteSource: quote.source,
       quoteProvider: quote.provider,
       quoteDate: quote.tradeDate,

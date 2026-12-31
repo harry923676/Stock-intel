@@ -21,7 +21,6 @@ import { collection, limit, onSnapshot, query, where } from 'firebase/firestore'
 import {
   DEFAULT_ALERT_RULES,
   DEMO_INDICES,
-  DEMO_NEWS_EVENTS,
   DEMO_PERFORMANCE_LEDGER,
   DEMO_SECTOR_HEATMAP,
 } from './data/demoData';
@@ -67,6 +66,7 @@ import type {
   MarketBreadthData,
   MarketIndex,
   NavView,
+  NewsIntelligenceEvent,
   TimeZoneCode,
   Watchlist,
 } from './types/market';
@@ -119,7 +119,11 @@ export default function App() {
   const [view, setView] = useState<NavView>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mainScrollRef = useRef<HTMLElement | null>(null);
-  const [selectedEventId, setSelectedEventId] = useState<string>(DEMO_NEWS_EVENTS[0].id);
+  const [rawLiveCatalysts, setRawLiveCatalysts] = useState<NewsIntelligenceEvent[]>([]);
+  const [catalystsLoading, setCatalystsLoading] = useState<boolean>(true);
+  const [catalystsError, setCatalystsError] = useState<string | null>(null);
+  const [catalystsUpdatedAt, setCatalystsUpdatedAt] = useState<string | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState<string>('');
   const [assistantSymbol, setAssistantSymbol] = useState<string>('');
   const [optionChainSymbol, setOptionChainSymbol] = useState<string>('NIFTY');
   const [newsFilterInit, setNewsFilterInit] = useState<{
@@ -554,9 +558,40 @@ export default function App() {
     [watchlists]
   );
 
+  const fetchLiveCatalysts = useCallback(async (forceRefresh = false) => {
+    setCatalystsLoading(true);
+    setCatalystsError(null);
+    try {
+      const resp = await fetch(`/api/news/live-catalysts${forceRefresh ? '?refresh=1' : ''}`);
+      const json = (await resp.json()) as {
+        events?: NewsIntelligenceEvent[];
+        updatedAt?: string;
+        error?: string;
+      };
+      if (!resp.ok) {
+        throw new Error(json.error || `HTTP ${resp.status}`);
+      }
+      const list = Array.isArray(json.events) ? json.events : [];
+      setRawLiveCatalysts(list);
+      if (json.updatedAt) setCatalystsUpdatedAt(json.updatedAt);
+      setSelectedEventId((prev) => (prev && list.some((e) => e.id === prev) ? prev : list[0]?.id ?? ''));
+      if (list.length === 0) {
+        setCatalystsError('No verified live catalysts returned right now. Try refreshing in a moment.');
+      }
+    } catch (err) {
+      setCatalystsError(err instanceof Error ? err.message : 'Unable to load live catalysts.');
+    } finally {
+      setCatalystsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchLiveCatalysts(false);
+  }, [fetchLiveCatalysts]);
+
   const allTrackedSymbolsKey = useMemo(() => {
     const syms = new Set<string>();
-    for (const ev of DEMO_NEWS_EVENTS) {
+    for (const ev of rawLiveCatalysts) {
       syms.add(ev.symbol.toUpperCase());
       for (const peer of ev.peers) {
         if (peer.symbol) syms.add(peer.symbol.toUpperCase());
@@ -567,7 +602,7 @@ export default function App() {
     }
     for (const s of allWatchlistSymbols) syms.add(s.toUpperCase());
     return Array.from(syms).sort().join(',');
-  }, [allWatchlistSymbols]);
+  }, [rawLiveCatalysts, allWatchlistSymbols]);
 
   const fetchEodQuotes = useCallback(async () => {
     const syms = allTrackedSymbolsKey ? allTrackedSymbolsKey.split(',').filter(Boolean) : [];
@@ -781,8 +816,8 @@ export default function App() {
   }, [allTrackedSymbolsKey, liveStockQuotes, marketStockQuotes, eodQuotes]);
 
   const liveEvents = useMemo(
-    () => applyQuotesToEvents(DEMO_NEWS_EVENTS, resolvedQuotes),
-    [resolvedQuotes]
+    () => applyQuotesToEvents(rawLiveCatalysts, resolvedQuotes),
+    [rawLiveCatalysts, resolvedQuotes]
   );
 
   const totalSavedStocksCount = useMemo(
@@ -791,7 +826,7 @@ export default function App() {
   );
 
   const selectedEvent = useMemo(
-    () => liveEvents.find((e) => e.id === selectedEventId) ?? liveEvents[0],
+    () => liveEvents.find((e) => e.id === selectedEventId) ?? liveEvents[0] ?? null,
     [liveEvents, selectedEventId]
   );
 
@@ -1332,6 +1367,10 @@ export default function App() {
               quoteTradeDate={quoteTradeDate}
               smartApiConnected={Boolean(smartApiStatus?.connected)}
               onRefreshQuotes={() => void refreshAllQuotes()}
+              catalystsLoading={catalystsLoading}
+              catalystsError={catalystsError}
+              catalystsUpdatedAt={catalystsUpdatedAt}
+              onRefreshCatalysts={() => void fetchLiveCatalysts(true)}
               timeZone={timeZone}
               onSelectEvent={handleSelectEvent}
               onOpenNewsFilter={handleOpenNewsFilter}
@@ -1402,28 +1441,50 @@ export default function App() {
               initialDirection={newsFilterInit.direction}
               initialWithheldOnly={newsFilterInit.withheldOnly}
               quotesLoading={quotesLoading}
+              catalystsLoading={catalystsLoading}
+              catalystsError={catalystsError}
+              catalystsUpdatedAt={catalystsUpdatedAt}
+              onRefreshCatalysts={() => void fetchLiveCatalysts(true)}
               onRefreshQuotes={() => void refreshAllQuotes()}
               onSelectEvent={handleSelectEvent}
             />
           )}
 
           {view === 'analysis' && (
-            <StockAnalysisView
-              event={selectedEvent}
-              allEvents={liveEvents}
-              inWatchlist={allWatchlistSymbols.includes(selectedEvent.symbol)}
-              resolvedQuotes={resolvedQuotes}
-              timeZone={timeZone}
-              quotesLoading={quotesLoading}
-              onRefreshQuotes={() => void refreshAllQuotes()}
-              onToggleWatchlist={handleTogglePrimaryWatchlist}
-              onBack={() => setView('news')}
-              onSwitchEvent={setSelectedEventId}
-              onAskAboutStock={(sym) => {
-                setAssistantSymbol(sym);
-                setView('assistant');
-              }}
-            />
+            selectedEvent ? (
+              <StockAnalysisView
+                event={selectedEvent}
+                allEvents={liveEvents}
+                inWatchlist={allWatchlistSymbols.includes(selectedEvent.symbol)}
+                resolvedQuotes={resolvedQuotes}
+                timeZone={timeZone}
+                quotesLoading={quotesLoading}
+                onRefreshQuotes={() => void refreshAllQuotes()}
+                onToggleWatchlist={handleTogglePrimaryWatchlist}
+                onBack={() => setView('news')}
+                onSwitchEvent={setSelectedEventId}
+                onAskAboutStock={(sym) => {
+                  setAssistantSymbol(sym);
+                  setView('assistant');
+                }}
+              />
+            ) : (
+              <div className="e6-card p-10 text-center space-y-3">
+                <p className="font-display text-base font-semibold text-[var(--e6-ink)]">
+                  {catalystsLoading ? 'Loading live verified catalysts…' : 'No catalyst selected'}
+                </p>
+                <p className="text-sm text-[var(--e6-muted)]">
+                  {catalystsError || 'Return to the Dashboard or News Desk to pick a live NSE/BSE catalyst.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setView('news')}
+                  className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg e6-key cursor-pointer"
+                >
+                  Open News Desk
+                </button>
+              </div>
+            )
           )}
 
           {view === 'assistant' && (

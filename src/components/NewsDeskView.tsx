@@ -20,7 +20,7 @@ import {
 } from '../lib/quantEngine';
 import { formatQuoteBadge } from '../lib/quoteResolver';
 import type { NewsIntelligenceEvent, TimeZoneCode } from '../types/market';
-import { DirectionLabel, SafeMarkdown, VerificationLabel } from './ui/Helpers';
+import { DirectionLabel, NewsTimestamp, PriceConfirmationBadge, SafeMarkdown, VerificationLabel } from './ui/Helpers';
 
 interface NewsDeskViewProps {
   events: NewsIntelligenceEvent[];
@@ -30,6 +30,10 @@ interface NewsDeskViewProps {
   initialDirection?: string;
   initialWithheldOnly?: boolean;
   quotesLoading?: boolean;
+  catalystsLoading?: boolean;
+  catalystsError?: string | null;
+  catalystsUpdatedAt?: string | null;
+  onRefreshCatalysts?: () => void;
   onRefreshQuotes?: () => void;
   onSelectEvent: (eventId: string) => void;
 }
@@ -44,6 +48,10 @@ export function NewsDeskView({
   initialDirection = 'All',
   initialWithheldOnly = false,
   quotesLoading = false,
+  catalystsLoading = false,
+  catalystsError = null,
+  catalystsUpdatedAt = null,
+  onRefreshCatalysts,
   onRefreshQuotes,
   onSelectEvent,
 }: NewsDeskViewProps) {
@@ -53,6 +61,7 @@ export function NewsDeskView({
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [watchlistOnly, setWatchlistOnly] = useState(false);
   const [withheldOnly, setWithheldOnly] = useState(initialWithheldOnly);
+  const [confirmFilter, setConfirmFilter] = useState<'ALL' | 'CONFIRMED' | 'CONFLICT'>('ALL');
   const [sortKey, setSortKey] = useState<SortKey>('publishedAt');
   const [sortAsc, setSortAsc] = useState(false);
 
@@ -84,6 +93,8 @@ export function NewsDeskView({
         }
         if (watchlistOnly && !watchlistSymbols.includes(ev.symbol)) return false;
         if (withheldOnly && ev.expectedPctLow !== null) return false;
+        if (confirmFilter === 'CONFIRMED' && ev.priceConfirmation !== 'CONFIRMED') return false;
+        if (confirmFilter === 'CONFLICT' && ev.priceConfirmation !== 'CONFLICT') return false;
         return true;
       })
       .sort((a, b) => {
@@ -154,6 +165,7 @@ export function NewsDeskView({
     setVerifiedOnly(false);
     setWatchlistOnly(false);
     setWithheldOnly(false);
+    setConfirmFilter('ALL');
   };
 
   return (
@@ -164,10 +176,25 @@ export function NewsDeskView({
             News Intelligence Desk
           </h1>
           <p className="mt-1 text-sm text-[var(--e6-ink-2)]">
-            Multi-source verification table with severity scaling, priced-in assessment, and CSV export.
+            Live NSE/BSE financial news reconciled with real exchange prices.
+            {catalystsUpdatedAt ? ` Updated ${new Date(catalystsUpdatedAt).toLocaleTimeString('en-IN')}.` : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0 no-print">
+          {onRefreshCatalysts && (
+            <button
+              type="button"
+              onClick={onRefreshCatalysts}
+              disabled={catalystsLoading}
+              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium e6-card rounded-[12px] text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] disabled:opacity-60 whitespace-nowrap cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${catalystsLoading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{catalystsLoading ? 'Scanning News…' : 'Refresh Live News'}</span>
+            </button>
+          )}
           {onRefreshQuotes && (
             <button
               type="button"
@@ -283,6 +310,28 @@ export function NewsDeskView({
           </button>
           <button
             type="button"
+            onClick={() => setConfirmFilter(confirmFilter === 'CONFIRMED' ? 'ALL' : 'CONFIRMED')}
+            className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+              confirmFilter === 'CONFIRMED'
+                ? 'bg-[var(--si-pos-soft)] border-[var(--si-pos)] text-[var(--si-pos)]'
+                : 'border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:bg-[var(--e6-pocket)]'
+            }`}
+          >
+            Price Confirmed
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmFilter(confirmFilter === 'CONFLICT' ? 'ALL' : 'CONFLICT')}
+            className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+              confirmFilter === 'CONFLICT'
+                ? 'bg-[var(--si-warn-soft)] border-[var(--si-warn)] text-[var(--si-warn)]'
+                : 'border-[var(--e6-edge)] text-[var(--e6-ink-2)] hover:bg-[var(--e6-pocket)]'
+            }`}
+          >
+            Priced-In / Conflict
+          </button>
+          <button
+            type="button"
             onClick={resetFilters}
             className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-[var(--e6-muted)] dark:hover:text-[var(--e6-ink)] cursor-pointer"
           >
@@ -292,6 +341,11 @@ export function NewsDeskView({
             {filtered.length} of {events.length} shown
           </span>
         </div>
+        {catalystsError && (
+          <div className="p-2.5 rounded-lg bg-[var(--si-warn-soft)] text-xs text-[var(--si-warn)]">
+            {catalystsError}
+          </div>
+        )}
       </div>
 
       {/* Empty State */}
@@ -352,6 +406,9 @@ export function NewsDeskView({
                     <div>
                       <span className="block text-[11px] text-[var(--e6-muted)]">Impact</span>
                       <DirectionLabel direction={ev.impactDirection} />
+                      <div className="mt-0.5">
+                        <PriceConfirmationBadge status={ev.priceConfirmation} rawDirection={ev.rawNewsDirection} compact />
+                      </div>
                     </div>
                     <div>
                       <span className="block text-[11px] text-[var(--e6-muted)]">Est. Move</span>
@@ -363,11 +420,9 @@ export function NewsDeskView({
                       <span className="block text-[11px] text-[var(--e6-muted)]">Horizon</span>
                       <span className="text-[var(--e6-ink-2)]">{ev.horizon}</span>
                     </div>
-                    <div>
+                    <div className="col-span-2">
                       <span className="block text-[11px] text-[var(--e6-muted)]">Published</span>
-                      <span className="font-mono tabular-nums text-[var(--e6-ink-2)]">
-                        {formatDateDDMMMYYYY(ev.publishedAt, timeZone)}
-                      </span>
+                      <NewsTimestamp publishedAt={ev.publishedAt} timeZone={timeZone} />
                     </div>
                   </div>
                 </button>
@@ -420,8 +475,12 @@ export function NewsDeskView({
                         key={ev.id}
                         className="hover:bg-[color-mix(in_srgb,var(--e6-ink)_3.5%,transparent)] transition-colors"
                       >
-                        <td className="py-3 px-4 font-mono tabular-nums text-[var(--e6-ink-2)] whitespace-nowrap">
-                          {formatDateTime(ev.publishedAt, timeZone)}
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <NewsTimestamp
+                            publishedAt={ev.publishedAt}
+                            timeZone={timeZone}
+                            layout="stacked"
+                          />
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
                           <div className="font-mono font-bold text-[var(--e6-ink)]">{ev.symbol}</div>
@@ -464,7 +523,10 @@ export function NewsDeskView({
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
                           <DirectionLabel direction={ev.impactDirection} compact />
-                          <div className="font-mono text-[11px] tabular-nums text-[var(--e6-muted)] mt-0.5">
+                          <div className="mt-0.5">
+                            <PriceConfirmationBadge status={ev.priceConfirmation} rawDirection={ev.rawNewsDirection} compact />
+                          </div>
+                          <div className="font-mono text-[10px] tabular-nums text-[var(--e6-muted)] mt-0.5">
                             {severity} ({ev.impactScore > 0 ? `+${ev.impactScore}` : ev.impactScore})
                           </div>
                         </td>

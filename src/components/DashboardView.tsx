@@ -45,7 +45,13 @@ import type {
   TimeZoneCode,
 } from '../types/market';
 import { ImpactMeter } from './ImpactMeter';
-import { ComplianceBanner, DirectionLabel, VerificationLabel } from './ui/Helpers';
+import {
+  ComplianceBanner,
+  DirectionLabel,
+  NewsTimestamp,
+  PriceConfirmationBadge,
+  VerificationLabel,
+} from './ui/Helpers';
 
 interface DashboardViewProps {
   events: NewsIntelligenceEvent[];
@@ -58,6 +64,10 @@ interface DashboardViewProps {
   quoteTradeDate?: string | null;
   smartApiConnected?: boolean;
   onRefreshQuotes?: () => void;
+  catalystsLoading?: boolean;
+  catalystsError?: string | null;
+  catalystsUpdatedAt?: string | null;
+  onRefreshCatalysts?: () => void;
   timeZone: TimeZoneCode;
   onSelectEvent: (eventId: string) => void;
   onOpenNewsFilter: (filter: { sector?: string; direction?: string; withheldOnly?: boolean }) => void;
@@ -76,6 +86,10 @@ export function DashboardView({
   quoteTradeDate = null,
   smartApiConnected = false,
   onRefreshQuotes,
+  catalystsLoading = false,
+  catalystsError = null,
+  catalystsUpdatedAt = null,
+  onRefreshCatalysts,
   timeZone,
   onSelectEvent,
   onOpenNewsFilter,
@@ -83,13 +97,26 @@ export function DashboardView({
   onNavigate,
 }: DashboardViewProps) {
   const perf = calculatePerformanceMetrics(ledger);
+  // STRICT: Only show live price-confirmed catalysts in Top Benefited / Top Affected
   const benefited = events
-    .filter((e) => e.impactDirection === 'Positive' && e.expectedPctHigh !== null)
-    .sort((a, b) => b.impactScore - a.impactScore)
+    .filter(
+      (e) =>
+        (e.rawNewsDirection ?? e.impactDirection) === 'Positive' &&
+        e.impactDirection === 'Positive' &&
+        e.priceConfirmation === 'CONFIRMED' &&
+        e.expectedPctHigh !== null
+    )
+    .sort((a, b) => b.impactScore - a.impactScore || b.dayChangePct - a.dayChangePct)
     .slice(0, 3);
   const affected = events
-    .filter((e) => e.impactDirection === 'Negative' && e.expectedPctLow !== null)
-    .sort((a, b) => a.impactScore - b.impactScore)
+    .filter(
+      (e) =>
+        (e.rawNewsDirection ?? e.impactDirection) === 'Negative' &&
+        e.impactDirection === 'Negative' &&
+        e.priceConfirmation === 'CONFIRMED' &&
+        e.expectedPctLow !== null
+    )
+    .sort((a, b) => a.impactScore - b.impactScore || a.dayChangePct - b.dayChangePct)
     .slice(0, 3);
   const withheld = events.filter((e) => e.expectedPctLow === null);
   const eventBySymbol = new Map(events.map((e) => [e.symbol.toUpperCase(), e]));
@@ -303,94 +330,149 @@ export function DashboardView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Primary Verified News Highlights */}
         <div className="lg:col-span-7 xl:col-span-8 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-[var(--e6-ink)]">
-              High-Conviction Verified Catalysts
-            </h2>
-            <button
-              type="button"
-              onClick={() => onOpenNewsFilter({})}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--e6-accent)] hover:underline whitespace-nowrap cursor-pointer"
-            >
-              <span>Open Intelligence Desk</span>
-              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-bold text-[var(--e6-ink)]">
+                High-Conviction Verified Catalysts
+              </h2>
+              <p className="text-[11px] font-mono text-[var(--e6-muted)]">
+                Live NSE/BSE financial news · Price-confirmed against live CMP
+                {catalystsUpdatedAt ? ` · Updated ${new Date(catalystsUpdatedAt).toLocaleTimeString('en-IN')}` : ''}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              {onRefreshCatalysts && (
+                <button
+                  type="button"
+                  disabled={catalystsLoading}
+                  onClick={onRefreshCatalysts}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium e6-card rounded-lg text-[var(--e6-ink)] hover:border-[var(--e6-inlay)] disabled:opacity-60 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${catalystsLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <span>{catalystsLoading ? 'Scanning…' : 'Refresh Live'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onOpenNewsFilter({})}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--e6-accent)] hover:underline whitespace-nowrap cursor-pointer"
+              >
+                <span>Open Intelligence Desk</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           <div className="e6-card divide-y divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)] overflow-hidden">
-            {events.slice(0, 6).map((ev) => {
-              const isWithheld = ev.expectedPctLow === null;
-              const maxAbs = Math.max(Math.abs(ev.expectedPctLow ?? 0), Math.abs(ev.expectedPctHigh ?? 0));
-              const severity = isWithheld ? 'Withheld' : classifyAbsoluteSeverity(maxAbs);
-              return (
-                <button
-                  key={ev.id}
-                  type="button"
-                  onClick={() => onSelectEvent(ev.id)}
-                  className="w-full text-left p-4 sm:p-5 hover:bg-[color-mix(in_srgb,var(--e6-ink)_3.5%,transparent)] transition-colors cursor-pointer"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[var(--e6-muted)]">
-                      <span className="font-mono font-semibold text-[var(--e6-ink)]">
-                        {ev.symbol}
-                      </span>
-                      {ev.quoteSource && ev.quoteSource !== 'none' && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums font-medium text-[var(--e6-ink)]">
-                            {formatINR(ev.currentPrice)}
-                          </span>
-                          <span
-                            className={`font-mono tabular-nums ${
-                              ev.dayChangePct >= 0
-                                ? 'text-[var(--si-pos)]'
-                                : 'text-[var(--si-neg)]'
-                            }`}
-                          >
-                            {ev.dayChangePct >= 0 ? '+' : ''}
-                            {ev.dayChangePct.toFixed(2)}%
-                          </span>
-                        </>
-                      )}
-                      <span aria-hidden="true">·</span>
-                      <span>{ev.sector}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums">
-                        {formatDateDDMMMYYYY(ev.publishedAt, timeZone)}
-                      </span>
+            {catalystsLoading && events.length === 0 ? (
+              <div className="p-8 text-center text-sm text-[var(--e6-muted)] flex flex-col items-center gap-2">
+                <RefreshCw className="w-5 h-5 animate-spin text-[var(--e6-accent)]" aria-hidden="true" />
+                <span>Scanning live NSE/BSE disclosures and verifying exchange prices…</span>
+              </div>
+            ) : events.length === 0 ? (
+              <div className="p-8 text-center space-y-2.5">
+                <p className="font-display text-sm font-semibold text-[var(--e6-ink)]">
+                  Live catalysts unavailable right now
+                </p>
+                <p className="text-xs text-[var(--e6-muted)]">
+                  {catalystsError || 'No verified live NSE/BSE disclosures were returned.'}
+                </p>
+                {onRefreshCatalysts && (
+                  <button
+                    type="button"
+                    onClick={onRefreshCatalysts}
+                    className="px-3.5 py-2 text-xs font-semibold rounded-lg e6-key cursor-pointer"
+                  >
+                    Retry Live Scan
+                  </button>
+                )}
+              </div>
+            ) : (
+              events.slice(0, 6).map((ev) => {
+                const isWithheld = ev.expectedPctLow === null;
+                const maxAbs = Math.max(Math.abs(ev.expectedPctLow ?? 0), Math.abs(ev.expectedPctHigh ?? 0));
+                const severity = isWithheld ? 'Withheld' : classifyAbsoluteSeverity(maxAbs);
+                return (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => onSelectEvent(ev.id)}
+                    className="w-full text-left p-4 sm:p-5 hover:bg-[color-mix(in_srgb,var(--e6-ink)_3.5%,transparent)] transition-colors cursor-pointer"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[var(--e6-muted)]">
+                        <span className="font-mono font-semibold text-[var(--e6-ink)]">
+                          {ev.symbol}
+                        </span>
+                        {ev.quoteSource && ev.quoteSource !== 'none' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums font-medium text-[var(--e6-ink)]">
+                              {formatINR(ev.currentPrice)}
+                            </span>
+                            <span
+                              className={`font-mono tabular-nums ${
+                                ev.dayChangePct >= 0
+                                  ? 'text-[var(--si-pos)]'
+                                  : 'text-[var(--si-neg)]'
+                              }`}
+                            >
+                              {ev.dayChangePct >= 0 ? '+' : ''}
+                              {ev.dayChangePct.toFixed(2)}%
+                            </span>
+                          </>
+                        )}
+                        <span aria-hidden="true">·</span>
+                        <span>{ev.sector}</span>
+                        <span aria-hidden="true">·</span>
+                        <NewsTimestamp publishedAt={ev.publishedAt} timeZone={timeZone} />
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <PriceConfirmationBadge
+                          status={ev.priceConfirmation}
+                          rawDirection={ev.rawNewsDirection}
+                          compact
+                        />
+                        <VerificationLabel status={ev.verificationStatus} />
+                      </div>
                     </div>
-                    <VerificationLabel status={ev.verificationStatus} />
-                  </div>
 
-                  <h3 className="font-display text-sm sm:text-base font-semibold text-[var(--e6-ink)] leading-snug">
-                    {ev.headline}
-                  </h3>
+                    <h3 className="font-display text-sm sm:text-base font-semibold text-[var(--e6-ink)] leading-snug">
+                      {ev.headline}
+                    </h3>
 
-                  <div className="mt-3 grid grid-cols-2 sm:grid-cols-[0.8fr_1.1fr_0.8fr_1.3fr] gap-3 text-xs items-start">
-                    <div>
-                      <span className="block text-[11px] text-[var(--e6-muted)]">Direction</span>
-                      <DirectionLabel direction={ev.impactDirection} />
+                    {ev.priceConfirmation === 'CONFLICT' && ev.confirmationNote && (
+                      <p className="mt-1.5 text-[11px] font-mono text-[var(--si-warn)]">
+                        {ev.confirmationNote}
+                      </p>
+                    )}
+
+                    <div className="mt-3 grid grid-cols-2 sm:grid-cols-[0.8fr_1.1fr_0.8fr_1.3fr] gap-3 text-xs items-start">
+                      <div>
+                        <span className="block text-[11px] text-[var(--e6-muted)]">Direction</span>
+                        <DirectionLabel direction={ev.impactDirection} />
+                      </div>
+                      <div>
+                        <span className="block text-[11px] text-[var(--e6-muted)]">Est. Move</span>
+                        <span className="font-mono font-semibold tabular-nums text-[var(--e6-ink)] whitespace-nowrap">
+                          {isWithheld
+                            ? 'Withheld'
+                            : `${formatSignedPct(ev.expectedPctLow, 1)} to ${formatSignedPct(ev.expectedPctHigh, 1)}`}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[11px] text-[var(--e6-muted)]">Severity</span>
+                        <span className="font-medium text-[var(--e6-ink-2)]">{severity}</span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-[11px] text-[var(--e6-muted)]">Priced-In</span>
+                        <span className="text-[var(--e6-ink-2)] leading-tight block">{ev.pricedInStatus}</span>
+                      </div>
                     </div>
-                    <div>
-                      <span className="block text-[11px] text-[var(--e6-muted)]">Est. Move</span>
-                      <span className="font-mono font-semibold tabular-nums text-[var(--e6-ink)] whitespace-nowrap">
-                        {isWithheld
-                          ? 'Withheld'
-                          : `${formatSignedPct(ev.expectedPctLow, 1)} to ${formatSignedPct(ev.expectedPctHigh, 1)}`}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block text-[11px] text-[var(--e6-muted)]">Severity</span>
-                      <span className="font-medium text-[var(--e6-ink-2)]">{severity}</span>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="block text-[11px] text-[var(--e6-muted)]">Priced-In</span>
-                      <span className="text-[var(--e6-ink-2)] leading-tight block">{ev.pricedInStatus}</span>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
+                  </button>
+                );
+              })
+            )}
           </div>
         </div>
 
@@ -529,7 +611,11 @@ export function DashboardView({
             </h2>
           </div>
           <div className="divide-y divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]">
-            {benefited.map((ev) => (
+            {benefited.length === 0 ? (
+              <p className="text-xs text-[var(--e6-muted)] py-3">
+                No positive catalyst is currently confirmed by live upward price action. Conflicting news-vs-price items are excluded.
+              </p>
+            ) : benefited.map((ev) => (
               <button
                 key={ev.id}
                 type="button"
@@ -582,7 +668,11 @@ export function DashboardView({
             </h2>
           </div>
           <div className="divide-y divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]">
-            {affected.map((ev) => (
+            {affected.length === 0 ? (
+              <p className="text-xs text-[var(--e6-muted)] py-3">
+                No negative catalyst is currently confirmed by live downward price action. Conflicting news-vs-price items are excluded.
+              </p>
+            ) : affected.map((ev) => (
               <button
                 key={ev.id}
                 type="button"

@@ -7,6 +7,8 @@ import {
   FileSpreadsheet,
   History,
   Info,
+  Loader2,
+  RefreshCw,
   RotateCcw,
   Save,
   Settings2,
@@ -15,8 +17,17 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
   BMP_CSV_TEMPLATES,
-  BMP_PROBABILITY_NOTICE,
   buildCsvDocument,
   formatCr,
   formatExactPct,
@@ -32,6 +43,7 @@ import {
 } from '../../lib/bmpAnalytics';
 import type {
   BmpAlertItem,
+  BmpCalibrationSummary,
   BmpImmutablePrediction,
   BmpMissedOpportunity,
   BmpPredictionOutcome,
@@ -58,6 +70,8 @@ interface AnalyticsPanelsProps {
   importedCounts: Record<string, number>;
   onRefreshHealth: () => Promise<void>;
   onInspectSymbol: (symbol: string) => void;
+  calibration?: BmpCalibrationSummary | null;
+  onCalibrationUpdated?: (next: BmpCalibrationSummary) => void;
 }
 
 export function BmpAnalyticsPanels({
@@ -77,7 +91,33 @@ export function BmpAnalyticsPanels({
   importedCounts,
   onRefreshHealth,
   onInspectSymbol,
+  calibration,
+  onCalibrationUpdated,
 }: AnalyticsPanelsProps) {
+  const [calHorizon, setCalHorizon] = useState<'1' | '3' | '5'>('3');
+  const [training, setTraining] = useState(false);
+  const [trainError, setTrainError] = useState<string | null>(null);
+
+  const handleRecalibrate = async () => {
+    setTraining(true);
+    setTrainError(null);
+    try {
+      const resp = await fetch('/api/bmp/calibration/train', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPct: 10, step: 2 }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      if (data.calibration && onCalibrationUpdated) {
+        onCalibrationUpdated(data.calibration as BmpCalibrationSummary);
+      }
+    } catch (err) {
+      setTrainError(err instanceof Error ? err.message : 'Recalibration failed.');
+    } finally {
+      setTraining(false);
+    }
+  };
   const [presetName, setPresetName] = useState('');
   const [importKind, setImportKind] = useState<BmpTemplateKind>('historical_events');
   const [importStatus, setImportStatus] = useState<string | null>(null);
@@ -343,26 +383,231 @@ export function BmpAnalyticsPanels({
   // Backtesting & Accuracy
   // -------------------------------------------------------------------------
   if (subsection === 'backtest') {
+    const activeCal = calibration?.horizons[calHorizon] ?? calibration?.horizons['3'] ?? null;
+    const bucketOrder = ['0–5%', '5–10%', '10–20%', '20–35%', '35–50%', '50%+'];
+    const bucketMidpoints: Record<string, number> = {
+      '0–5%': 2.5,
+      '5–10%': 7.5,
+      '10–20%': 15,
+      '20–35%': 27.5,
+      '35–50%': 42.5,
+      '50%+': 60,
+    };
+    const upByLabel = new Map(
+      (activeCal?.upsideMetrics.calibrationBins ?? []).map((b) => [b.bucketLabel, b])
+    );
+    const dnByLabel = new Map(
+      (activeCal?.downsideMetrics.calibrationBins ?? []).map((b) => [b.bucketLabel, b])
+    );
+    const reliabilityData = activeCal
+      ? bucketOrder
+          .filter((label) => upByLabel.has(label) || dnByLabel.has(label))
+          .map((label) => {
+            const upBin = upByLabel.get(label);
+            const dnBin = dnByLabel.get(label);
+            const predVals = [upBin?.predictedMeanPct, dnBin?.predictedMeanPct].filter(
+              (v): v is number => typeof v === 'number' && Number.isFinite(v)
+            );
+            const ideal =
+              predVals.length > 0
+                ? predVals.reduce((s, v) => s + v, 0) / predVals.length
+                : bucketMidpoints[label] ?? 0;
+            return {
+              bucket: label,
+              ideal: Number(ideal.toFixed(1)),
+              upsideActual: upBin ? Number(upBin.actualRatePct.toFixed(1)) : null,
+              upsidePred: upBin ? Number(upBin.predictedMeanPct.toFixed(1)) : null,
+              upsideCount: upBin?.count ?? 0,
+              downsideActual: dnBin ? Number(dnBin.actualRatePct.toFixed(1)) : null,
+              downsidePred: dnBin ? Number(dnBin.predictedMeanPct.toFixed(1)) : null,
+              downsideCount: dnBin?.count ?? 0,
+            };
+          })
+      : [];
+
+    const maxRate = Math.max(
+      35,
+      ...reliabilityData.flatMap((d) => [d.ideal, d.upsideActual ?? 0, d.downsideActual ?? 0])
+    );
+
     return (
       <div className="space-y-4">
+        {/* 3Y Walk-Forward ML Probability Calibration & Reliability Chart */}
+        <div className="e6-card p-4 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-[var(--e6-ink)] flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-[var(--si-pos)]" />
+                3Y Walk-Forward ML Probability Calibration
+              </h3>
+              <p className="text-xs text-[var(--e6-muted)] mt-0.5">
+                L2-regularized logistic regression with held-out Platt scaling predicting intraday ±10% high/low touch across strictly chronological Train / Cal / unseen OOS splits (purged gap between splits).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1">
+                {(['1', '3', '5'] as const).map((h) => (
+                  <button
+                    key={h}
+                    type="button"
+                    onClick={() => setCalHorizon(h)}
+                    className={`px-2 py-1 rounded-[6px] text-[11px] font-mono font-semibold ${
+                      calHorizon === h ? 'e6-key text-[var(--e6-key-ink)]' : 'e6-key-quiet text-[var(--e6-muted)]'
+                    }`}
+                  >
+                    {h}D
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={training}
+                onClick={() => void handleRecalibrate()}
+                className="e6-key px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-60"
+              >
+                {training ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                {training ? 'Training 3Y Model…' : 'Recalibrate Model'}
+              </button>
+              <span
+                className={`px-2.5 py-1 rounded-[6px] font-mono text-[11px] font-bold ${
+                  calibration?.status === 'VALIDATED'
+                    ? 'e6-card-sage text-[var(--si-pos)]'
+                    : 'e6-card-amber text-[var(--si-warn)]'
+                }`}
+              >
+                {calibration?.status === 'VALIDATED'
+                  ? `ML-CALIBRATED · n=${calibration.oosSamples.toLocaleString('en-IN')} OOS`
+                  : 'UNVALIDATED'}
+              </span>
+            </div>
+          </div>
+
+          {trainError && (
+            <div className="e6-card-rose p-2.5 text-xs text-[var(--si-neg)]">{trainError}</div>
+          )}
+
+          {!calibration || !activeCal ? (
+            <div className="e6-pocket p-6 text-center text-xs text-[var(--e6-muted)] space-y-2">
+              <p>No walk-forward ML calibration model trained yet.</p>
+              <p>Click <strong>Recalibrate Model</strong> above to train and validate on your cached 3-year NSE daily histories.</p>
+            </div>
+          ) : (
+            <>
+              <div className="e6-well p-3 text-xs text-[var(--e6-ink)] space-y-1">
+                <div>{calibration.summaryText}</div>
+                <div className="font-mono text-[10px] text-[var(--e6-muted)]">
+                  Train: {calibration.trainDateRange} ({calibration.trainSamples.toLocaleString('en-IN')}) · Cal (Platt): {calibration.calDateRange} ({calibration.calSamples.toLocaleString('en-IN')}) · Unseen OOS Test: {calibration.testDateRange} ({calibration.oosSamples.toLocaleString('en-IN')})
+                </div>
+              </div>
+
+              {/* Reliability Curve Chart */}
+              <div className="e6-pocket p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-[var(--e6-ink)]">
+                    Out-of-Sample Reliability Diagram ({activeCal.horizonSessions}D ±{activeCal.targetPct}% Intraday Touch)
+                  </div>
+                  <div className="text-[10px] font-mono text-[var(--e6-muted)]">
+                    Closer to Ideal Diagonal = better calibrated probabilities
+                  </div>
+                </div>
+                <div className="h-[260px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={reliabilityData} margin={{ top: 10, right: 20, bottom: 8, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(128,128,128,0.2)" />
+                      <XAxis dataKey="bucket" tick={{ fontSize: 11 }} stroke="currentColor" className="text-[var(--e6-muted)]" />
+                      <YAxis
+                        domain={[0, Math.min(100, Math.ceil(maxRate / 10) * 10)]}
+                        tickFormatter={(v) => `${v}%`}
+                        tick={{ fontSize: 11 }}
+                        stroke="currentColor"
+                        className="text-[var(--e6-muted)]"
+                      />
+                      <Tooltip
+                        formatter={(value: unknown, name: unknown) => {
+                          if (value === null || value === undefined) return ['—', String(name)];
+                          return [`${Number(value).toFixed(1)}%`, String(name)];
+                        }}
+                        contentStyle={{
+                          background: 'var(--e6-card-bg, #18181b)',
+                          border: '1px solid rgba(128,128,128,0.3)',
+                          borderRadius: 8,
+                          fontSize: 11,
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Line
+                        type="monotone"
+                        dataKey="ideal"
+                        name="Ideal Diagonal"
+                        stroke="#94a3b8"
+                        strokeDasharray="5 5"
+                        strokeWidth={1.5}
+                        dot={false}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="upsideActual"
+                        name="Upside +10% Actual"
+                        stroke="#16a34a"
+                        strokeWidth={2.5}
+                        dot={{ r: 4 }}
+                        connectNulls
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="downsideActual"
+                        name="Downside −10% Actual"
+                        stroke="#dc2626"
+                        strokeWidth={2.5}
+                        dot={{ r: 4 }}
+                        connectNulls
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* OOS Calibration Metrics Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                {[
+                  ['Symbols Trained', `${calibration.symbolsTrained} NSE`],
+                  ['OOS Samples', activeCal.upsideMetrics.oosCount.toLocaleString('en-IN')],
+                  ['Up Brier (vs Base)', `${activeCal.upsideMetrics.brierScore.toFixed(4)} (${activeCal.upsideMetrics.baselineBrierScore.toFixed(4)})`],
+                  ['Up Skill / AUC', `${(activeCal.upsideMetrics.brierSkillScore * 100).toFixed(1)}% · ${activeCal.upsideMetrics.rocAuc.toFixed(3)}`],
+                  ['Up Log-Loss', activeCal.upsideMetrics.logLoss.toFixed(4)],
+                  ['Up Base / Top-10%', `${activeCal.upsideMetrics.baseRatePct.toFixed(1)}% → ${activeCal.upsideMetrics.topDecileHitRatePct?.toFixed(1) ?? '—'}% (${activeCal.upsideMetrics.topDecileLift ?? '—'}×)`],
+                  ['Down Brier (vs Base)', `${activeCal.downsideMetrics.brierScore.toFixed(4)} (${activeCal.downsideMetrics.baselineBrierScore.toFixed(4)})`],
+                  ['Down Skill / AUC', `${(activeCal.downsideMetrics.brierSkillScore * 100).toFixed(1)}% · ${activeCal.downsideMetrics.rocAuc.toFixed(3)}`],
+                  ['Down Log-Loss', activeCal.downsideMetrics.logLoss.toFixed(4)],
+                  ['Down Base / Top-10%', `${activeCal.downsideMetrics.baseRatePct.toFixed(1)}% → ${activeCal.downsideMetrics.topDecileHitRatePct?.toFixed(1) ?? '—'}% (${activeCal.downsideMetrics.topDecileLift ?? '—'}×)`],
+                  ['Target Outcome', 'Intraday H/L ±10%'],
+                  ['Last Trained', new Date(calibration.trainedAt).toLocaleDateString('en-IN')],
+                ].map(([label, val]) => (
+                  <div key={label} className="e6-pocket p-2.5">
+                    <div className="text-[10px] text-[var(--e6-muted)]">{label}</div>
+                    <div className="font-mono font-semibold text-[var(--e6-ink)] mt-0.5 tabular-nums text-[11px]">{val}</div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Immutable Live Prediction Ledger Audit */}
         <div className="e6-card p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-base font-semibold text-[var(--e6-ink)] flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-[var(--si-violet)]" />
-                Backtesting, Calibration &amp; Accuracy Audit
+                <History className="w-4 h-4 text-[var(--si-violet)]" />
+                Live Immutable Prediction Ledger Audit
               </h3>
               <p className="text-xs text-[var(--e6-muted)]">
-                Chronological out-of-sample evaluation with explicit transaction cost assumptions. No backtest metrics are fabricated.
+                Tracks your saved live prediction–outcome pairs net of realistic transaction costs.
               </p>
             </div>
             <span className="px-2.5 py-1 rounded-[6px] font-mono text-[11px] e6-card-amber text-[var(--si-warn)]">
               {backtestMetrics.status} · n = {backtestMetrics.sampleSize}
             </span>
-          </div>
-
-          <div className="e6-well p-3 text-xs text-[var(--e6-ink)]">
-            <strong>{BMP_PROBABILITY_NOTICE}.</strong> {backtestMetrics.message}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs">
@@ -372,8 +617,7 @@ export function BmpAnalyticsPanels({
               ['Bearish Precision', backtestMetrics.bearishPrecisionPct !== null ? `${backtestMetrics.bearishPrecisionPct.toFixed(1)}%` : 'Insufficient data'],
               ['Recall', backtestMetrics.recallPct !== null ? `${backtestMetrics.recallPct.toFixed(1)}%` : 'Insufficient data'],
               ['F1 Score', backtestMetrics.f1Score !== null ? backtestMetrics.f1Score.toFixed(3) : 'Insufficient data'],
-              ['Brier Score', backtestMetrics.brierScore !== null ? backtestMetrics.brierScore.toFixed(4) : 'Not validated'],
-              ['PR-AUC', 'Model not validated'],
+              ['Ledger Brier', backtestMetrics.brierScore !== null ? backtestMetrics.brierScore.toFixed(4) : 'Not enough pairs'],
               ['Lift vs Base Rate', backtestMetrics.liftOverBaseRate !== null ? `${backtestMetrics.liftOverBaseRate.toFixed(2)}×` : 'N/A'],
               ['Avg Favourable (MFE)', backtestMetrics.avgFavourableMovePct !== null ? formatExactPct(backtestMetrics.avgFavourableMovePct) : 'N/A'],
               ['Avg Adverse (MAE)', backtestMetrics.avgAdverseMovePct !== null ? formatExactPct(backtestMetrics.avgAdverseMovePct) : 'N/A'],
@@ -388,7 +632,7 @@ export function BmpAnalyticsPanels({
           </div>
 
           <div className="e6-pocket p-3 text-[11px] text-[var(--e6-muted)]">
-            <strong>Assumed Round-Trip Transaction Costs:</strong> Brokerage {backtestMetrics.costAssumptions.brokerageBps} bps/side · STT &amp; taxes {backtestMetrics.costAssumptions.sttAndTaxesBps} bps/side · Slippage {backtestMetrics.costAssumptions.slippageBps} bps/side · Spread {backtestMetrics.costAssumptions.spreadBps} bps/side. Requires 200+ historical verified prediction–outcome pairs across bull/bear/sideways regimes to validate probability calibration.
+            <strong>Assumed Round-Trip Transaction Costs:</strong> Brokerage {backtestMetrics.costAssumptions.brokerageBps} bps/side · STT &amp; taxes {backtestMetrics.costAssumptions.sttAndTaxesBps} bps/side · Slippage {backtestMetrics.costAssumptions.slippageBps} bps/side · Spread {backtestMetrics.costAssumptions.spreadBps} bps/side.
           </div>
         </div>
       </div>

@@ -11,6 +11,8 @@ export type VerificationStatus =
 
 export type ImpactDirection = 'Positive' | 'Negative' | 'Neutral' | 'Mixed';
 
+export type PriceConfirmationStatus = 'CONFIRMED' | 'AWAITING' | 'CONFLICT' | 'UNAVAILABLE';
+
 export type AbsoluteSeverity =
   | 'Minimal'
   | 'Low'
@@ -324,6 +326,11 @@ export interface NewsIntelligenceEvent {
   dataStale: boolean;
   missingVerificationItems: string[];
   impactDirection: ImpactDirection;
+  rawNewsDirection?: ImpactDirection;
+  priceConfirmation?: PriceConfirmationStatus;
+  confirmationNote?: string;
+  isLiveCatalyst?: boolean;
+  dataAvailabilityNote?: string;
   impactScore: number; // -100 to +100
   volatilityAdjustedSeverity: 'Normal' | 'Elevated' | 'Unusual' | 'Extreme Outlier';
   expectedPctLow: number | null;
