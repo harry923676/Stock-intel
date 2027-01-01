@@ -226,11 +226,16 @@ export function SmartApiCard({
     setSubmitting(true);
     try {
       const headers = await getBearerHeaders();
-      await fetch('/api/smartapi/disconnect', { method: 'POST', headers });
+      const resp = await fetch('/api/smartapi/disconnect', { method: 'POST', headers });
+      const json = await readJsonSafe<{ error?: string }>(resp, 'Could not disconnect session.');
+      if (!resp.ok) {
+        setActionError(json.error || 'Could not disconnect session.');
+        return;
+      }
       setActionNotice('Session ended. Your encrypted credentials stay saved for tomorrow’s TOTP.');
       await onRefreshStatus();
-    } catch {
-      setActionError('Could not disconnect session.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not disconnect session.');
     } finally {
       setSubmitting(false);
     }
@@ -243,14 +248,19 @@ export function SmartApiCard({
     setSubmitting(true);
     try {
       const headers = await getBearerHeaders();
-      await fetch('/api/smartapi/credentials', { method: 'DELETE', headers });
+      const resp = await fetch('/api/smartapi/credentials', { method: 'DELETE', headers });
+      const json = await readJsonSafe<{ error?: string }>(resp, 'Could not remove saved credentials.');
+      if (!resp.ok) {
+        setActionError(json.error || 'Could not remove saved credentials.');
+        return;
+      }
       setEditingCreds(false);
       setEditingRelay(false);
       setRelayUrl('');
       setActionNotice('Saved SmartAPI credentials removed from your account vault.');
       await onRefreshStatus();
-    } catch {
-      setActionError('Could not remove saved credentials.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not remove saved credentials.');
     } finally {
       setSubmitting(false);
     }

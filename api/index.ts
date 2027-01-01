@@ -342,6 +342,29 @@ const batchQuotesSchema = z.object({
 });
 
 export const app = express();
+app.use((req: Request, _res: Response, next) => {
+  const rawApiPath = typeof req.query.__api_path === 'string' ? req.query.__api_path : null;
+  if (rawApiPath !== null) {
+    const cleanSubPath = rawApiPath.replace(/^\/+/, '');
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(req.query)) {
+      if (k === '__api_path' || v === undefined) continue;
+      if (Array.isArray(v)) {
+        for (const item of v) params.append(k, String(item));
+      } else {
+        params.append(k, String(v));
+      }
+    }
+    const qs = params.toString();
+    req.url = `/api/${cleanSubPath}${qs ? `?${qs}` : ''}`;
+  } else if (req.url.startsWith('/api/index')) {
+    const fwd = req.headers['x-vercel-forwarded-url'] || req.headers['x-forwarded-uri'];
+    if (typeof fwd === 'string' && fwd.startsWith('/api/') && !fwd.startsWith('/api/index')) {
+      req.url = fwd;
+    }
+  }
+  next();
+});
 app.use(express.json({ limit: '1mb' }));
 app.use('/api/smartapi', smartApiRouter);
 app.use('/api/options', optionsRouter);

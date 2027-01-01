@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
 import {
@@ -41,16 +42,42 @@ const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
 const FIREBASE_CONFIG = (() => {
-  try {
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    return JSON.parse(fs.readFileSync(configPath, 'utf-8')) as {
-      projectId: string;
-      firestoreDatabaseId: string;
-    };
-  } catch {
-    return { projectId: '', firestoreDatabaseId: '(default)' };
+  const candidates = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../firebase-applet-config.json'),
+  ];
+  for (const configPath of candidates) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as {
+        projectId?: string;
+        firestoreDatabaseId?: string;
+      };
+      if (parsed.projectId) {
+        return {
+          projectId: parsed.projectId,
+          firestoreDatabaseId: parsed.firestoreDatabaseId || '(default)',
+        };
+      }
+    } catch {
+      // Try next candidate
+    }
   }
+  return {
+    projectId: process.env.FIREBASE_PROJECT_ID || 'united-thinker-7c43l',
+    firestoreDatabaseId:
+      process.env.FIREBASE_DATABASE_ID || 'ai-studio-stockintelai-7360ba37-eafc-43bc-ab65-8f8237bd5ba2',
+  };
 })();
+
+async function readUpstreamJsonSafe<T>(resp: globalThis.Response): Promise<T | null> {
+  try {
+    const text = (await resp.text()).trim();
+    if (!text) return null;
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
 
 // Derive AES-256-GCM key from SMARTAPI_VAULT_SECRET or ephemeral per-process key.
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
@@ -139,9 +166,10 @@ async function getGooglePublicCerts(): Promise<Record<string, string>> {
   if (googleCertsCache && Date.now() < googleCertsCache.expiresAt) {
     return googleCertsCache.certs;
   }
-  const resp = await fetch(GOOGLE_CERTS_URL, { signal: AbortSignal.timeout(8000) });
+  const resp = await fetch(GOOGLE_CERTS_URL, { signal: AbortSignal.timeout(4000) });
   if (!resp.ok) throw new Error('Unable to fetch Firebase verification certificates.');
-  const certs = (await resp.json()) as Record<string, string>;
+  const certs = await readUpstreamJsonSafe<Record<string, string>>(resp);
+  if (!certs) throw new Error('Invalid Firebase verification certificates response.');
   const cc = resp.headers.get('cache-control') ?? '';
   const match = cc.match(/max-age=(\d+)/);
   const maxAgeMs = match ? Number(match[1]) * 1000 : 3600_000;
@@ -233,17 +261,17 @@ async function loadVaultFromFirestore(user: VerifiedFirebaseUser): Promise<Vault
   try {
     const resp = await fetch(getFirestoreDocUrl(user.uid), {
       headers: { Authorization: `Bearer ${user.idToken}` },
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(3500),
     });
     if (resp.status === 404) return null;
     if (!resp.ok) {
       console.warn(`[smartapi] Vault load failed with HTTP ${resp.status}`);
       return null;
     }
-    const doc = (await resp.json()) as {
+    const doc = await readUpstreamJsonSafe<{
       fields?: Record<string, { stringValue?: string; integerValue?: string; doubleValue?: number }>;
-    };
-    const f = doc.fields;
+    }>(resp);
+    const f = doc?.fields;
     if (!f?.credsCiphertext?.stringValue) return null;
     return {
       ownerId: f.ownerId?.stringValue ?? user.uid,
@@ -287,7 +315,7 @@ async function saveVaultToFirestore(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ fields }),
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(3500),
     });
     if (!resp.ok) {
       console.warn(`[smartapi] Vault save failed with HTTP ${resp.status}`);
@@ -304,7 +332,7 @@ async function deleteVaultFromFirestore(user: VerifiedFirebaseUser): Promise<boo
     const resp = await fetch(getFirestoreDocUrl(user.uid), {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${user.idToken}` },
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(3500),
     });
     if (!resp.ok && resp.status !== 404) {
       console.warn(`[smartapi] Vault delete failed with HTTP ${resp.status}`);
@@ -545,7 +573,7 @@ async function angelLogin(
         totp,
       }),
       redirect: 'manual',
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(5500),
     });
     const latencyMs = Math.max(1, Date.now() - started);
     const bodyText = await resp.text();
@@ -644,13 +672,13 @@ async function angelRefreshSession(
       headers: angelHeaders(creds.apiKey),
       body: JSON.stringify({ refreshToken }),
       redirect: 'manual',
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(5500),
     });
-    const json = (await resp.json()) as {
+    const json = await readUpstreamJsonSafe<{
       status?: boolean;
       data?: { jwtToken?: string; refreshToken?: string; feedToken?: string };
-    };
-    if (!resp.ok || !json.status || !json.data?.jwtToken) return null;
+    }>(resp);
+    if (!resp.ok || !json?.status || !json.data?.jwtToken) return null;
     return {
       jwtToken: json.data.jwtToken,
       refreshToken: json.data.refreshToken ?? refreshToken,
@@ -689,21 +717,27 @@ async function fetchAngelQuotesWithRetry(
       headers: angelHeaders(entry.creds.apiKey, jwt),
       body: JSON.stringify({ mode: 'FULL', exchangeTokens }),
       redirect: 'manual',
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(5500),
     });
-    const json = (await resp.json()) as {
+    const bodyText = await resp.text();
+    let json: {
       status?: boolean;
       message?: string;
       errorcode?: string;
       data?: { fetched?: SmartApiRawQuote[]; unfetched?: unknown[] };
-    };
-    return { resp, json };
+    } | null = null;
+    try {
+      json = bodyText.trim() ? JSON.parse(bodyText) : null;
+    } catch {
+      json = null;
+    }
+    return { resp, bodyText, json };
   };
 
   try {
-    let { resp, json } = await doCall(entry.session.jwtToken);
+    let { resp, bodyText, json } = await doCall(entry.session.jwtToken);
 
-    if ((!resp.ok || !json.status) && isSmartApiAuthError(json.errorcode, json.message)) {
+    if ((!resp.ok || !json?.status) && json && isSmartApiAuthError(json.errorcode, json.message)) {
       const refreshed = await angelRefreshSession(entry.creds, entry.session.refreshToken);
       if (refreshed) {
         entry.session = refreshed;
@@ -719,7 +753,7 @@ async function fetchAngelQuotesWithRetry(
           expiresAtMs: entry.expiresAtMs,
           updatedAtMs: Date.now(),
         });
-        ({ resp, json } = await doCall(refreshed.jwtToken));
+        ({ resp, bodyText, json } = await doCall(refreshed.jwtToken));
       } else {
         entry.session = null;
         entry.expiresAtMs = 0;
@@ -730,6 +764,16 @@ async function fetchAngelQuotesWithRetry(
           error: 'Angel One session expired. Enter a fresh 6-digit TOTP to reconnect.',
         };
       }
+    }
+
+    if (!json) {
+      const diag = classifySmartApiFailure({
+        httpStatus: resp.status,
+        bodyText,
+        isRelay: epRes.endpoints.isRelay,
+        targetHost: epRes.endpoints.targetHost,
+      });
+      return { ok: false, requiresTotp: false, error: diag.message };
     }
 
     if (!resp.ok || !json.status) {
@@ -808,9 +852,9 @@ async function getScripCaches(userRelayUrl?: string) {
 
     for (const url of urls) {
       try {
-        const resp = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(20000) });
+        const resp = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(9000) });
         if (!resp.ok) continue;
-        const parsed = (await resp.json()) as Array<ScripMasterEntry & { expiry?: string; strike?: string }>;
+        const parsed = await readUpstreamJsonSafe<Array<ScripMasterEntry & { expiry?: string; strike?: string }>>(resp);
         if (Array.isArray(parsed) && parsed.length > 100) {
           entries = parsed;
           break;
@@ -940,7 +984,7 @@ smartApiRouter.post('/test-connection', async (req: AuthedRequest, res: Response
         headers: angelHeaders('diagnostic-probe'),
         body: JSON.stringify({}),
         redirect: 'manual',
-        signal: AbortSignal.timeout(6500),
+        signal: AbortSignal.timeout(4500),
       });
       const latencyMs = Math.max(1, Date.now() - started);
       const bodyText = await resp.text();
@@ -1001,7 +1045,7 @@ smartApiRouter.post('/test-connection', async (req: AuthedRequest, res: Response
       const resp = await fetch(targetUrl, {
         method: 'GET',
         redirect: 'manual',
-        signal: AbortSignal.timeout(6500),
+        signal: AbortSignal.timeout(4500),
       });
       const latencyMs = Math.max(1, Date.now() - started);
       try {
@@ -1049,116 +1093,124 @@ smartApiRouter.post('/test-connection', async (req: AuthedRequest, res: Response
 });
 
 smartApiRouter.post('/connect', async (req: AuthedRequest, res: Response) => {
-  const user = req.firebaseUser!;
-  const parsed = connectSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: 'Enter a valid 6-digit TOTP and SmartAPI details.' });
-    return;
-  }
+  try {
+    const user = req.firebaseUser!;
+    const parsed = connectSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Enter a valid 6-digit TOTP and SmartAPI details.' });
+      return;
+    }
 
-  const totp = parseTotpInput(parsed.data.totp);
-  if (!totp) {
-    res.status(400).json({ error: 'TOTP must be exactly 6 numeric digits.' });
-    return;
-  }
+    const totp = parseTotpInput(parsed.data.totp);
+    if (!totp) {
+      res.status(400).json({ error: 'TOTP must be exactly 6 numeric digits.' });
+      return;
+    }
 
-  if (parsed.data.relayUrl !== undefined) {
-    const relayCheck = parseAndValidateRelayUrl(parsed.data.relayUrl);
-    if (!relayCheck.ok) {
+    if (parsed.data.relayUrl !== undefined) {
+      const relayCheck = parseAndValidateRelayUrl(parsed.data.relayUrl);
+      if (!relayCheck.ok) {
+        res.status(400).json({
+          error: relayCheck.error,
+          diagnosticCode: 'invalid_relay',
+          hint: 'Use a public https:// base URL or leave Relay URL blank.',
+          latencyMs: 0,
+        });
+        return;
+      }
+    }
+
+    const { entry: existing } = await resolveVault(user);
+    const providedFull =
+      parsed.data.apiKey && parsed.data.clientCode && parsed.data.mpin
+        ? {
+            apiKey: parsed.data.apiKey.trim(),
+            clientCode: parsed.data.clientCode.trim().toUpperCase(),
+            mpin: parsed.data.mpin.trim(),
+            ...(parsed.data.relayUrl ? { relayUrl: parsed.data.relayUrl.trim() } : {}),
+          }
+        : null;
+
+    const baseCreds = providedFull ?? existing?.creds ?? getEnvCreds();
+    if (!baseCreds) {
       res.status(400).json({
-        error: relayCheck.error,
-        diagnosticCode: 'invalid_relay',
-        hint: 'Use a public https:// base URL or leave Relay URL blank.',
-        latencyMs: 0,
+        error: 'Please enter your API Key, Client Code, and MPIN once to save them securely.',
       });
       return;
     }
-  }
 
-  const { entry: existing } = await resolveVault(user);
-  const providedFull =
-    parsed.data.apiKey && parsed.data.clientCode && parsed.data.mpin
-      ? {
-          apiKey: parsed.data.apiKey.trim(),
-          clientCode: parsed.data.clientCode.trim().toUpperCase(),
-          mpin: parsed.data.mpin.trim(),
-          ...(parsed.data.relayUrl ? { relayUrl: parsed.data.relayUrl.trim() } : {}),
-        }
-      : null;
+    const creds: StoredCreds = {
+      ...baseCreds,
+      ...(parsed.data.relayUrl !== undefined
+        ? { relayUrl: parsed.data.relayUrl.trim() || undefined }
+        : {}),
+    };
 
-  const baseCreds = providedFull ?? existing?.creds ?? getEnvCreds();
-  if (!baseCreds) {
-    res.status(400).json({
-      error: 'Please enter your API Key, Client Code, and MPIN once to save them securely.',
+    const loginResult = await angelLogin(creds, totp);
+    if (!loginResult.ok) {
+      res.status(loginResult.httpStatus).json({
+        error: loginResult.error,
+        diagnosticCode: loginResult.diagnosticCode,
+        hint: loginResult.hint,
+        latencyMs: loginResult.latencyMs,
+        targetHost: loginResult.targetHost,
+        relaySource: loginResult.relaySource,
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const expiresAtMs = now + SMARTAPI_SESSION_TTL_MS;
+    const clientCodeMasked = maskSecret(creds.clientCode);
+    const apiKeyMasked = maskSecret(creds.apiKey);
+
+    const nextEntry: MemoryVaultEntry = {
+      creds,
+      session: loginResult.session,
+      clientCodeMasked,
+      apiKeyMasked,
+      connectedAtMs: now,
+      expiresAtMs,
+    };
+    memoryVault.set(user.uid, nextEntry);
+
+    const persisted = await saveVaultToFirestore(user, {
+      ownerId: user.uid,
+      broker: 'angelone',
+      credsCiphertext: encryptEnvelope(creds),
+      sessionCiphertext: encryptEnvelope(loginResult.session),
+      clientCodeMasked,
+      apiKeyMasked,
+      connectedAtMs: now,
+      expiresAtMs,
+      updatedAtMs: now,
     });
-    return;
-  }
 
-  const creds: StoredCreds = {
-    ...baseCreds,
-    ...(parsed.data.relayUrl !== undefined
-      ? { relayUrl: parsed.data.relayUrl.trim() || undefined }
-      : {}),
-  };
-
-  const loginResult = await angelLogin(creds, totp);
-  if (!loginResult.ok) {
-    res.status(loginResult.httpStatus).json({
-      error: loginResult.error,
-      diagnosticCode: loginResult.diagnosticCode,
-      hint: loginResult.hint,
+    const envRelay = process.env.SMARTAPI_RELAY_URL?.trim() || '';
+    const effectiveRelay = creds.relayUrl || envRelay;
+    const { usingEphemeralKey } = getVaultKey();
+    res.json({
+      connected: true,
+      hasCredentials: true,
+      persisted,
+      usingEphemeralKey,
+      clientCodeMasked,
+      apiKeyMasked,
+      connectedAtMs: now,
+      expiresAtMs,
+      remainingText: formatRemainingDuration(expiresAtMs, now),
       latencyMs: loginResult.latencyMs,
       targetHost: loginResult.targetHost,
-      relaySource: loginResult.relaySource,
+      relayConfigured: Boolean(effectiveRelay),
+      relayHostMasked: maskRelayHost(effectiveRelay),
     });
-    return;
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Unable to connect to Angel One SmartAPI.',
+      diagnosticCode: 'http_error',
+      hint: 'Retry or run Test Connection to verify network reachability.',
+    });
   }
-
-  const now = Date.now();
-  const expiresAtMs = now + SMARTAPI_SESSION_TTL_MS;
-  const clientCodeMasked = maskSecret(creds.clientCode);
-  const apiKeyMasked = maskSecret(creds.apiKey);
-
-  const nextEntry: MemoryVaultEntry = {
-    creds,
-    session: loginResult.session,
-    clientCodeMasked,
-    apiKeyMasked,
-    connectedAtMs: now,
-    expiresAtMs,
-  };
-  memoryVault.set(user.uid, nextEntry);
-
-  const persisted = await saveVaultToFirestore(user, {
-    ownerId: user.uid,
-    broker: 'angelone',
-    credsCiphertext: encryptEnvelope(creds),
-    sessionCiphertext: encryptEnvelope(loginResult.session),
-    clientCodeMasked,
-    apiKeyMasked,
-    connectedAtMs: now,
-    expiresAtMs,
-    updatedAtMs: now,
-  });
-
-  const envRelay = process.env.SMARTAPI_RELAY_URL?.trim() || '';
-  const effectiveRelay = creds.relayUrl || envRelay;
-  const { usingEphemeralKey } = getVaultKey();
-  res.json({
-    connected: true,
-    hasCredentials: true,
-    persisted,
-    usingEphemeralKey,
-    clientCodeMasked,
-    apiKeyMasked,
-    connectedAtMs: now,
-    expiresAtMs,
-    remainingText: formatRemainingDuration(expiresAtMs, now),
-    latencyMs: loginResult.latencyMs,
-    targetHost: loginResult.targetHost,
-    relayConfigured: Boolean(effectiveRelay),
-    relayHostMasked: maskRelayHost(effectiveRelay),
-  });
 });
 
 smartApiRouter.post('/disconnect', async (req: AuthedRequest, res: Response) => {
@@ -1345,14 +1397,14 @@ smartApiRouter.post('/option-chain', async (req: AuthedRequest, res: Response) =
       headers: angelHeaders(entry.creds.apiKey, entry.session.jwtToken),
       body: JSON.stringify({ name: symbol, expirydate: expiryDdMmmYyyy }),
       redirect: 'manual',
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(5500),
     });
     if (greekResp.ok) {
-      const greekJson = (await greekResp.json()) as {
+      const greekJson = await readUpstreamJsonSafe<{
         status?: boolean;
         data?: AngelGreekRow[];
-      };
-      if (greekJson.status && Array.isArray(greekJson.data)) {
+      }>(greekResp);
+      if (greekJson?.status && Array.isArray(greekJson.data)) {
         for (const g of greekJson.data) {
           const strike = Math.round(Number(g.strikePrice ?? 0) * 100) / 100;
           const optType = String(g.optionType ?? '').toUpperCase();
