@@ -26,6 +26,7 @@ import {
 } from './data/demoData';
 import { AssistantView } from './components/AssistantView';
 import { AuthButton } from './components/AuthButton';
+import { BrandLogo } from './components/BrandLogo';
 import { CalendarView } from './components/CalendarView';
 import { DashboardView } from './components/DashboardView';
 import { MarketTicker } from './components/MarketTicker';
@@ -1470,20 +1471,15 @@ export default function App() {
 
   const renderSidebarContent = (isDrawer: boolean) => (
     <>
-      <div className="h-14 px-5 flex items-center justify-between gap-2.5 border-b e6-divider shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span
-            className="w-2.5 h-2.5 rounded-[4px] bg-[var(--e6-key)] shadow-[0_0_0_1px_var(--e6-key-rim),inset_0_1px_0_#ffffff99] shrink-0"
-            aria-hidden="true"
-          />
-          <button
-            type="button"
-            onClick={() => handleNavigateView('dashboard')}
-            className="font-display text-[17px] font-extrabold tracking-[-0.02em] text-[var(--e6-ink)] whitespace-nowrap cursor-pointer"
-          >
-            StockIntel AI
-          </button>
-        </div>
+      <div className="h-14 px-4 flex items-center justify-between gap-2.5 border-b e6-divider shrink-0">
+        <button
+          type="button"
+          onClick={() => handleNavigateView('dashboard')}
+          className="group min-h-[40px] flex items-center gap-2.5 min-w-0 font-display text-[17px] font-extrabold tracking-[-0.02em] text-[var(--e6-ink)] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--e6-accent)] rounded-[10px] px-1"
+        >
+          <BrandLogo size="md" />
+          <span className="truncate">StockIntel AI</span>
+        </button>
         {isDrawer && (
           <button
             type="button"
@@ -1608,9 +1604,9 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleNavigateView('dashboard')}
-              className="flex items-center gap-2 font-display text-base font-extrabold tracking-[-0.02em] text-[var(--e6-ink)] whitespace-nowrap shrink-0 cursor-pointer"
+              className="group min-h-[40px] flex items-center gap-2 font-display text-base font-extrabold tracking-[-0.02em] text-[var(--e6-ink)] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--e6-accent)] rounded-[10px] pr-1"
             >
-              <span className="w-2 h-2 rounded-[3px] bg-[var(--e6-key)] shadow-[0_0_0_1px_var(--e6-key-rim)]" aria-hidden="true" />
+              <BrandLogo size="sm" />
               <span>StockIntel AI</span>
             </button>
           </div>
