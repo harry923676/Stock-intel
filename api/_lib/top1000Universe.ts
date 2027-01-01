@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getScreenerCache } from '../index.ts';
+import { getScreenerCache } from './screenerService.ts';
 import {
   buildTop1000Universe,
   normalizeEquitySymbol,

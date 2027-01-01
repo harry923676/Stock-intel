@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
-import { getScreenerCache } from '../index.ts';
+import { getScreenerCache } from './screenerService.ts';
 import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
 import { resolveQuotesAndTrends } from './directionGateService.ts';
 import { evaluatePriceTrendAlignment } from '../../src/lib/directionAlignment.ts';

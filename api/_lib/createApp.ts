@@ -2,30 +2,21 @@ import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
-import { smartApiRouter } from './_lib/smartapiRoutes.ts';
-import { optionsRouter } from './_lib/optionsRoutes.ts';
-import { marketRouter } from './_lib/marketRoutes.ts';
-import { bmpRouter } from './_lib/bmpRoutes.ts';
-import { patternRouter } from './_lib/patternRoutes.ts';
-import { newsRouter } from './_lib/newsRoutes.ts';
-import { getTop1000Universe, isSymbolInTop1000 } from './_lib/top1000Universe.ts';
+import { smartApiRouter } from './smartapiRoutes.ts';
+import { optionsRouter } from './optionsRoutes.ts';
+import { marketRouter } from './marketRoutes.ts';
+import { bmpRouter } from './bmpRoutes.ts';
+import { patternRouter } from './patternRoutes.ts';
+import { newsRouter } from './newsRoutes.ts';
+import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
+import { getLoadedScreenerStats, getScreenerCache } from './screenerService.ts';
 import {
   buildScreenerCsv,
-  computeUniverseBreadth,
   computeUniverseCounts,
   filterAndSortStocks,
-  getRecentIstTradingDates,
-  mergeExchangeData,
-  parseBseBhavCsv,
-  parseNseBhavCsv,
-  parseNseMasterCsv,
-  type BseBhavRow,
-  type NseBhavRow,
-  type NseMasterRow,
   type ScreenerQuery,
-  type ScreenerStatus,
   type ScreenerStock,
-} from '../src/lib/screenerEngine.ts';
+} from '../../src/lib/screenerEngine.ts';
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -87,196 +78,6 @@ const verifyNewsSchema = z.object({
   company: z.string().trim().max(120).optional(),
   sourceHint: z.string().trim().max(160).optional(),
 });
-
-const SCREENER_CACHE_TTL_MS = 30 * 60 * 1000;
-const EXCHANGE_FETCH_HEADERS = {
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-  Accept: 'text/csv,text/plain,*/*',
-};
-
-interface ScreenerCache {
-  stocks: ScreenerStock[];
-  byKey: Map<string, ScreenerStock>;
-  status: ScreenerStatus;
-  expiresAt: number;
-}
-
-let screenerCache: ScreenerCache | null = null;
-let screenerInFlight: Promise<ScreenerCache> | null = null;
-
-async function fetchTextWithTimeout(url: string, timeoutMs = 10000): Promise<string | null> {
-  try {
-    const resp = await fetch(url, {
-      headers: EXCHANGE_FETCH_HEADERS,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!resp.ok) return null;
-    const text = await resp.text();
-    if (!text || text.trimStart().startsWith('<')) return null;
-    return text;
-  } catch {
-    return null;
-  }
-}
-
-async function loadNseData(): Promise<{
-  master: NseMasterRow[];
-  bhav: NseBhavRow[];
-  date: string | null;
-  error?: string;
-}> {
-  const candidates = getRecentIstTradingDates(new Date(), 8);
-  const masterPromise = fetchTextWithTimeout(
-    'https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv',
-    7000
-  );
-
-  let bhav: NseBhavRow[] = [];
-  let nseDate: string | null = null;
-  // Probe in batches of 4 so holidays/weekends don't cause sequential serverless timeouts
-  for (let i = 0; i < candidates.length && bhav.length === 0; i += 4) {
-    const batch = candidates.slice(i, i + 4);
-    const fetched = await Promise.all(
-      batch.map(async (c) => {
-        const csv = await fetchTextWithTimeout(
-          `https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_${c.nseDdMmYyyy}.csv`,
-          6000
-        );
-        if (!csv) return null;
-        const parsed = parseNseBhavCsv(csv);
-        return parsed.length > 500
-          ? { parsed, date: parsed[0]?.tradeDate || c.iso }
-          : null;
-      })
-    );
-    const hit = fetched.find((x): x is { parsed: NseBhavRow[]; date: string } => x !== null);
-    if (hit) {
-      bhav = hit.parsed;
-      nseDate = hit.date;
-    }
-  }
-
-  const masterCsv = await masterPromise;
-  const master = masterCsv ? parseNseMasterCsv(masterCsv) : [];
-
-  if (bhav.length === 0) {
-    return {
-      master,
-      bhav: [],
-      date: null,
-      error: 'Unable to fetch recent NSE bhavdata archive.',
-    };
-  }
-  return { master, bhav, date: nseDate };
-}
-
-async function loadBseData(): Promise<{
-  bhav: BseBhavRow[];
-  date: string | null;
-  error?: string;
-}> {
-  const candidates = getRecentIstTradingDates(new Date(), 8);
-  for (let i = 0; i < candidates.length; i += 4) {
-    const batch = candidates.slice(i, i + 4);
-    const fetched = await Promise.all(
-      batch.map(async (c) => {
-        const csv = await fetchTextWithTimeout(
-          `https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_${c.bseYyMmDd}_F_0000.CSV`,
-          6000
-        );
-        if (!csv) return null;
-        const parsed = parseBseBhavCsv(csv);
-        return parsed.length > 500
-          ? { parsed, date: parsed[0]?.tradeDate || c.iso }
-          : null;
-      })
-    );
-    const hit = fetched.find((x): x is { parsed: BseBhavRow[]; date: string } => x !== null);
-    if (hit) {
-      return { bhav: hit.parsed, date: hit.date };
-    }
-  }
-  return {
-    bhav: [],
-    date: null,
-    error: 'Unable to fetch recent BSE UDiFF bhavcopy archive.',
-  };
-}
-
-export async function getScreenerCache(forceRefresh = false): Promise<ScreenerCache> {
-  if (!forceRefresh && screenerCache && Date.now() < screenerCache.expiresAt) {
-    return screenerCache;
-  }
-  if (!forceRefresh && screenerInFlight) {
-    return screenerInFlight;
-  }
-
-  const loadPromise = (async () => {
-    const [nse, bse] = await Promise.all([loadNseData(), loadBseData()]);
-    const stocks = mergeExchangeData(nse.master, nse.bhav, bse.bhav);
-
-    if (stocks.length === 0 && screenerCache && screenerCache.stocks.length > 0) {
-      return {
-        ...screenerCache,
-        expiresAt: Date.now() + 2 * 60 * 1000,
-      };
-    }
-
-    const byKey = new Map<string, ScreenerStock>();
-    const seriesSet = new Set<string>();
-    const groupSet = new Set<string>();
-
-    for (const s of stocks) {
-      if (s.symbol && !byKey.has(s.symbol.toUpperCase())) {
-        byKey.set(s.symbol.toUpperCase(), s);
-      }
-      if (s.bseCode) byKey.set(s.bseCode.toUpperCase(), s);
-      if (s.bseSymbol && !byKey.has(s.bseSymbol.toUpperCase())) {
-        byKey.set(s.bseSymbol.toUpperCase(), s);
-      }
-      if (s.isin) byKey.set(s.isin.toUpperCase(), s);
-      if (s.nseSeries) seriesSet.add(s.nseSeries);
-      if (s.bseGroup) groupSet.add(s.bseGroup);
-    }
-
-    const counts = computeUniverseCounts(stocks);
-    const breadth = computeUniverseBreadth(stocks, nse.date || bse.date);
-    const fetchedAt = new Date().toISOString();
-    const status: ScreenerStatus = {
-      ready: stocks.length > 0,
-      nseDate: nse.date,
-      bseDate: bse.date,
-      fetchedAt,
-      sourceNote:
-        'Official EOD exchange archives (NSE Equity Master + Bhavdata & BSE UDiFF Bhavcopy). Live broker ticks overlay when connected.',
-      counts,
-      breadth,
-      availableSeries: Array.from(seriesSet).sort(),
-      availableGroups: Array.from(groupSet).sort(),
-      nseError: nse.error,
-      bseError: bse.error,
-    };
-
-    const cache: ScreenerCache = {
-      stocks,
-      byKey,
-      status,
-      expiresAt: Date.now() + (stocks.length > 0 ? SCREENER_CACHE_TTL_MS : 60 * 1000),
-    };
-    screenerCache = cache;
-    return cache;
-  })();
-
-  screenerInFlight = loadPromise;
-  try {
-    return await loadPromise;
-  } finally {
-    if (screenerInFlight === loadPromise) {
-      screenerInFlight = null;
-    }
-  }
-}
 
 function parseOptionalNumberParam(value: unknown): number | undefined {
   if (typeof value !== 'string' || value.trim() === '') return undefined;
@@ -374,11 +175,12 @@ app.use('/api/patterns', patternRouter);
 app.use('/api/news', newsRouter);
 
 app.get('/api/health', (_req: Request, res: Response) => {
+  const stats = getLoadedScreenerStats();
   res.json({
     status: 'ok',
     aiConfigured: Boolean(process.env.GEMINI_API_KEY),
-    screenerCached: Boolean(screenerCache?.status.ready),
-    screenerTotal: screenerCache?.status.counts.total ?? 0,
+    screenerCached: stats.ready,
+    screenerTotal: stats.total,
     timestamp: new Date().toISOString(),
   });
 });
@@ -686,5 +488,3 @@ app.use(
     res.status(status).json({ error: message });
   }
 );
-
-export default app;

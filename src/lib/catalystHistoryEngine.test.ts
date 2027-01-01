@@ -7,6 +7,7 @@ import {
   computeCatalystHistoryStats,
   evaluateCatalystOutcome,
   isEligibleForHistory,
+  mergeCatalystHistoryRecords,
   upgradePendingRecordWindow,
   type OhlcDailyBar,
 } from './catalystHistoryEngine.ts';
@@ -356,3 +357,49 @@ test('severity-tiered 5-28 trading sessions map accurately and upgrade pending l
   assert.equal(untouched.upgraded, false);
   assert.equal(untouched.record.timeframeSessions, 3);
 });
+
+test('evaluateCatalystOutcome anchors on news issuedDate even when recordedAt is captured later', () => {
+  const interarch = buildCatalystHistoryRecord(
+    makeLiveEvent({
+      symbol: 'INTERARCH',
+      publishedAt: '2026-12-30T13:17:00.000Z', // 2026-12-30 IST
+      currentPrice: 260.5,
+      dayChangePct: -4.2,
+      impactDirection: 'Negative',
+      rawNewsDirection: 'Negative',
+      expectedPctLow: -3,
+      expectedPctHigh: -1,
+      headline: 'Interarch tax demand notice',
+    }),
+    '2026-12-31T12:31:21.275Z', // captured on the NEXT day
+    5
+  )!;
+
+  assert.equal(interarch.issuedDate, '2026-12-30');
+  const bars: OhlcDailyBar[] = [
+    { date: '2026-12-30', open: 294.95, high: 298.8, low: 274.4, close: 278.0 },
+    { date: '2026-12-31', open: 282.0, high: 282.0, low: 256.0, close: 260.05 },
+    { date: '2027-01-01', open: 259.25, high: 288.15, low: 257.5, close: 284.5 },
+  ];
+
+  const evaluated = evaluateCatalystOutcome(interarch, bars, '2027-01-01T10:40:00.000Z');
+  assert.equal(evaluated.status, 'Evaluated');
+  assert.equal(evaluated.outcome, 'Target Hit');
+  assert.equal(evaluated.targetHitDate, '2026-12-31');
+  assert.equal(evaluated.daysToHit, 1);
+  assert.equal(evaluated.sessionsObserved, 2);
+});
+
+test('mergeCatalystHistoryRecords prefers Evaluated Target Hit and higher observed sessions', () => {
+  const pending = buildCatalystHistoryRecord(makeLiveEvent(), '2026-12-31T09:00:00.000Z', 5)!;
+  const hit = evaluateCatalystOutcome(
+    pending,
+    [{ date: '2027-01-01', open: 1002, high: 1035, low: 999, close: 1020 }],
+    '2027-01-01T11:00:00.000Z'
+  );
+  const merged = mergeCatalystHistoryRecords([pending], [hit]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].status, 'Evaluated');
+  assert.equal(merged[0].outcome, 'Target Hit');
+});
+

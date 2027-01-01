@@ -60,11 +60,13 @@ import {
 import {
   buildCatalystHistoryId,
   isEligibleForHistory,
+  mergeCatalystHistoryRecords,
   type CatalystHistoryRecord,
 } from './lib/catalystHistoryEngine';
 import {
   loadCatalystHistoryCloud,
   syncCatalystHistoryToCloud,
+  type CloudCatalystHistoryMeta,
 } from './lib/catalystHistoryCloudStore';
 import { useAuth } from './contexts/AuthContext';
 import {
@@ -168,10 +170,11 @@ export default function App() {
   const [historyUpdatedAt, setHistoryUpdatedAt] = useState<string | null>(null);
   const [historyCloudSynced, setHistoryCloudSynced] = useState<boolean>(false);
   const recordedHistoryIdsRef = useRef<Set<string>>(new Set());
-  const cloudHistoryMapRef = useRef<
-    Map<string, { status: string; outcome: string; lastCheckedAt: string | null }>
-  >(new Map());
+  const cloudHistoryMapRef = useRef<Map<string, CloudCatalystHistoryMeta>>(new Map());
+  const catalystHistoryRef = useRef<CatalystHistoryRecord[]>([]);
+  catalystHistoryRef.current = catalystHistory;
   const verifyInflightRef = useRef<boolean>(false);
+  const autoVerifiedPassRef = useRef<Set<string>>(new Set());
   const [selectedEventId, setSelectedEventId] = useState<string>('');
   const [assistantSymbol, setAssistantSymbol] = useState<string>('');
   const [optionChainSymbol, setOptionChainSymbol] = useState<string>('NIFTY');
@@ -1002,6 +1005,55 @@ export default function App() {
     [rawLiveCatalysts, resolvedQuotes]
   );
 
+  const handleVerifyCatalystOutcomes = useCallback(async (opts?: { silent?: boolean }) => {
+    if (verifyInflightRef.current) return;
+    verifyInflightRef.current = true;
+    setHistoryVerifying(true);
+    if (!opts?.silent) setHistoryVerifyMessage(null);
+    try {
+      const resp = await fetch('/api/news/history/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          records: catalystHistoryRef.current,
+          forceRecheck: !opts?.silent,
+        }),
+      });
+      const json = await readJsonSafe<{
+        checked?: number;
+        newlyEvaluated?: number;
+        upgradedCount?: number;
+        records?: CatalystHistoryRecord[];
+        updatedAt?: string;
+        error?: string;
+      }>(resp);
+      if (!resp.ok) throw new Error(json.error || `HTTP ${resp.status}`);
+      if (Array.isArray(json.records)) {
+        setCatalystHistory((prev) => mergeCatalystHistoryRecords(prev, json.records!));
+        for (const r of json.records) recordedHistoryIdsRef.current.add(r.id);
+      }
+      if (json.updatedAt) setHistoryUpdatedAt(json.updatedAt);
+      const upgradeNote =
+        (json.upgradedCount ?? 0) > 0
+          ? ` · ${json.upgradedCount} pending call(s) upgraded to 5–28d severity window`
+          : '';
+      if (!opts?.silent || (json.newlyEvaluated ?? 0) > 0) {
+        setHistoryVerifyMessage(
+          `Checked ${json.checked ?? 0} pending call(s) against daily NSE/BSE high/low candles · ${json.newlyEvaluated ?? 0} newly finalized${upgradeNote}.`
+        );
+      }
+    } catch (err) {
+      if (!opts?.silent) {
+        setHistoryVerifyMessage(
+          err instanceof Error ? err.message : 'Unable to verify outcomes right now.'
+        );
+      }
+    } finally {
+      verifyInflightRef.current = false;
+      setHistoryVerifying(false);
+    }
+  }, []);
+
   // Load persisted server catalyst history on startup
   const loadCatalystHistory = useCallback(async () => {
     setHistoryLoading(true);
@@ -1014,7 +1066,7 @@ export default function App() {
       }>(resp);
       if (!json) return;
       if (Array.isArray(json.records)) {
-        setCatalystHistory(json.records);
+        setCatalystHistory((prev) => mergeCatalystHistoryRecords(prev, json.records!));
         for (const r of json.records) recordedHistoryIdsRef.current.add(r.id);
       }
       if (json.updatedAt) setHistoryUpdatedAt(json.updatedAt);
@@ -1029,7 +1081,7 @@ export default function App() {
     void loadCatalystHistory();
   }, [loadCatalystHistory]);
 
-  // Load existing Firestore cloud map when user signs in and merge any cloud-only records
+  // Load existing Firestore cloud map when user signs in and merge records preferring Evaluated/Target Hit
   useEffect(() => {
     if (!user) {
       cloudHistoryMapRef.current = new Map();
@@ -1041,31 +1093,21 @@ export default function App() {
       try {
         const cloudItems = await loadCatalystHistoryCloud(user.uid);
         if (cancelled) return;
-        const map = new Map<
-          string,
-          { status: string; outcome: string; lastCheckedAt: string | null }
-        >();
+        const map = new Map<string, CloudCatalystHistoryMeta>();
         for (const item of cloudItems) {
           map.set(item.id, {
             status: item.status,
             outcome: item.outcome,
             lastCheckedAt: item.lastCheckedAt,
+            sessionsObserved: item.sessionsObserved,
+            peakHigh: item.peakHigh,
+            peakLow: item.peakLow,
           });
           recordedHistoryIdsRef.current.add(item.id);
         }
         cloudHistoryMapRef.current = map;
         if (cloudItems.length > 0) {
-          setCatalystHistory((prev) => {
-            const byId = new Map<string, CatalystHistoryRecord>();
-            for (const p of prev) byId.set(p.id, p);
-            for (const c of cloudItems) {
-              if (!byId.has(c.id)) byId.set(c.id, c);
-            }
-            return Array.from(byId.values()).sort(
-              (a, b) =>
-                Date.parse(b.recordedAt || b.issuedAt) - Date.parse(a.recordedAt || a.issuedAt)
-            );
-          });
+          setCatalystHistory((prev) => mergeCatalystHistoryRecords(prev, cloudItems));
         }
         setHistoryCloudSynced(true);
       } catch {
@@ -1076,6 +1118,17 @@ export default function App() {
       cancelled = true;
     };
   }, [user]);
+
+  // Auto-verify pending catalyst history once after history / cloud loads (and when opening Accuracy view)
+  useEffect(() => {
+    if (historyLoading || catalystHistory.length === 0) return;
+    const hasPending = catalystHistory.some((r) => r.status === 'Pending');
+    if (!hasPending) return;
+    const passKey = `${user?.uid ?? 'anon'}:${historyCloudSynced ? 'cloud' : 'server'}:${view === 'performance' ? 'perf' : 'bg'}`;
+    if (autoVerifiedPassRef.current.has(passKey)) return;
+    autoVerifiedPassRef.current.add(passKey);
+    void handleVerifyCatalystOutcomes({ silent: true });
+  }, [catalystHistory, historyLoading, user?.uid, historyCloudSynced, view, handleVerifyCatalystOutcomes]);
 
   // Auto-record newly Price-Confirmed directional catalysts to immutable server disk ledger
   useEffect(() => {
@@ -1106,7 +1159,7 @@ export default function App() {
         }>(resp);
         if (!json) return;
         if (Array.isArray(json.records)) {
-          setCatalystHistory(json.records);
+          setCatalystHistory((prev) => mergeCatalystHistoryRecords(prev, json.records!));
         }
         if (json.updatedAt) setHistoryUpdatedAt(json.updatedAt);
       } catch {
@@ -1129,46 +1182,9 @@ export default function App() {
           setHistoryCloudSynced(false);
         }
       );
-    }, 1200);
+    }, 800);
     return () => window.clearTimeout(timer);
   }, [user, historyCloudSynced, catalystHistory]);
-
-  const handleVerifyCatalystOutcomes = useCallback(async () => {
-    if (verifyInflightRef.current) return;
-    verifyInflightRef.current = true;
-    setHistoryVerifying(true);
-    setHistoryVerifyMessage(null);
-    try {
-      const resp = await fetch('/api/news/history/verify', { method: 'POST' });
-      const json = await readJsonSafe<{
-        checked?: number;
-        newlyEvaluated?: number;
-        upgradedCount?: number;
-        records?: CatalystHistoryRecord[];
-        updatedAt?: string;
-        error?: string;
-      }>(resp);
-      if (!resp.ok) throw new Error(json.error || `HTTP ${resp.status}`);
-      if (Array.isArray(json.records)) {
-        setCatalystHistory(json.records);
-      }
-      if (json.updatedAt) setHistoryUpdatedAt(json.updatedAt);
-      const upgradeNote =
-        (json.upgradedCount ?? 0) > 0
-          ? ` · ${json.upgradedCount} pending call(s) upgraded to 5–28d severity window`
-          : '';
-      setHistoryVerifyMessage(
-        `Checked ${json.checked ?? 0} pending call(s) against daily NSE/BSE high/low candles · ${json.newlyEvaluated ?? 0} newly finalized${upgradeNote}.`
-      );
-    } catch (err) {
-      setHistoryVerifyMessage(
-        err instanceof Error ? err.message : 'Unable to verify outcomes right now.'
-      );
-    } finally {
-      verifyInflightRef.current = false;
-      setHistoryVerifying(false);
-    }
-  }, []);
 
   const totalSavedStocksCount = useMemo(
     () => watchlists.reduce((acc, w) => acc + w.symbols.length, 0),

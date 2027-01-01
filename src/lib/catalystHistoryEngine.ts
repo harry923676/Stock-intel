@@ -251,15 +251,19 @@ export function upgradePendingRecordWindow(
 export function evaluateCatalystOutcome(
   record: CatalystHistoryRecord,
   candles: OhlcDailyBar[],
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  options?: { forceRecheck?: boolean }
 ): CatalystHistoryRecord {
-  if (record.status === 'Evaluated') {
+  if (record.status === 'Evaluated' && !options?.forceRecheck) {
     return record;
   }
 
-  // Strictly post-entry trading days only (eliminates same-day look-ahead bias where
-  // a stock's earlier morning high/low occurred before the prediction was captured).
-  const anchorDate = record.recordedAt ? toIstDateKey(record.recordedAt) : record.issuedDate;
+  // Strictly post-news trading days (next trading day after news publication date in IST).
+  // Eliminates both same-day look-ahead bias and missed trading sessions when capture (recordedAt) occurs later.
+  const anchorDate =
+    record.issuedDate && /^\d{4}-\d{2}-\d{2}$/.test(record.issuedDate)
+      ? record.issuedDate
+      : toIstDateKey(record.issuedAt || record.recordedAt);
   const windowBars = candles
     .filter(
       (b) =>
@@ -392,6 +396,46 @@ export function evaluateCatalystOutcome(
     evaluatedAt: null,
     lastCheckedAt: nowIso,
   };
+}
+
+function recordProgressRank(r: CatalystHistoryRecord): [number, number, number, number] {
+  const statusRank = r.status === 'Evaluated' ? 1 : 0;
+  const hitRank = r.outcome === 'Target Hit' ? 2 : r.outcome === 'Direction Right' ? 1 : 0;
+  const obsRank = Number.isFinite(r.sessionsObserved) ? r.sessionsObserved : 0;
+  const checkedMs = r.lastCheckedAt ? Date.parse(r.lastCheckedAt) || 0 : 0;
+  return [statusRank, hitRank, obsRank, checkedMs];
+}
+
+function pickMoreProgressedRecord(
+  a: CatalystHistoryRecord,
+  b: CatalystHistoryRecord
+): CatalystHistoryRecord {
+  const ra = recordProgressRank(a);
+  const rb = recordProgressRank(b);
+  for (let i = 0; i < ra.length; i += 1) {
+    if (rb[i] > ra[i]) return b;
+    if (ra[i] > rb[i]) return a;
+  }
+  return a;
+}
+
+/**
+ * Merges two catalyst history arrays by deterministic `id`, always keeping
+ * Evaluated / Target Hit / higher observed-session records over stale Pending rows.
+ */
+export function mergeCatalystHistoryRecords(
+  primary: CatalystHistoryRecord[],
+  secondary: CatalystHistoryRecord[]
+): CatalystHistoryRecord[] {
+  const byId = new Map<string, CatalystHistoryRecord>();
+  for (const item of [...primary, ...secondary]) {
+    if (!item || !item.id || !item.symbol) continue;
+    const prev = byId.get(item.id);
+    byId.set(item.id, prev ? pickMoreProgressedRecord(prev, item) : item);
+  }
+  return Array.from(byId.values()).sort(
+    (a, b) => Date.parse(b.recordedAt || b.issuedAt) - Date.parse(a.recordedAt || a.issuedAt)
+  );
 }
 
 export function computeCatalystHistoryStats(

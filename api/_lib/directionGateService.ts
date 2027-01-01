@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getScreenerCache } from '../index.ts';
+import { getScreenerCache } from './screenerService.ts';
 import { fetchBestMarketQuoteForSymbol, fetchYahooChartRaw } from './marketRoutes.ts';
 import {
   computeTrendStateFromCloses,
   type ComputedTrendMetrics,
 } from '../../src/lib/directionAlignment.ts';
-import { resolveReadableCacheFile } from './cachePaths.ts';
+import { isServerlessRuntime, resolveReadableCacheFile } from './cachePaths.ts';
 
 const TREND_TTL_MS = 30 * 60 * 1000;
 
@@ -103,10 +103,14 @@ export async function resolveQuotesAndTrends(
   const out = new Map<string, LiveQuoteAndTrend>();
   if (unique.length === 0) return out;
 
-  const scrCache = await getScreenerCache(false).catch(() => null);
+  const screenerCapMs = isServerlessRuntime() ? 2200 : 8000;
+  const scrCache = await Promise.race([
+    getScreenerCache(false).catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), screenerCapMs)),
+  ]);
   const preferLive = options?.preferLiveQuote !== false;
 
-  const CONCURRENCY = 6;
+  const CONCURRENCY = 8;
   let idx = 0;
 
   await Promise.all(

@@ -14,6 +14,15 @@ import {
 } from './catalystHistoryEngine';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
+export interface CloudCatalystHistoryMeta {
+  status: string;
+  outcome: string;
+  lastCheckedAt: string | null;
+  sessionsObserved?: number;
+  peakHigh?: number | null;
+  peakLow?: number | null;
+}
+
 function splitRecordPayload(rec: CatalystHistoryRecord): {
   predictionJson: string;
   outcomeJson: string;
@@ -147,12 +156,12 @@ export async function loadCatalystHistoryCloud(
 export async function syncCatalystHistoryToCloud(
   uid: string,
   records: CatalystHistoryRecord[],
-  existingCloudMap: Map<string, { status: string; outcome: string; lastCheckedAt: string | null }>
+  existingCloudMap: Map<string, CloudCatalystHistoryMeta>
 ): Promise<number> {
   if (!uid || !db || records.length === 0) return 0;
   let synced = 0;
 
-  for (const rec of records.slice(0, 60)) {
+  for (const rec of records.slice(0, 100)) {
     const safeId = rec.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
     if (!safeId || !rec.symbol || !Number.isFinite(rec.entryPrice) || rec.entryPrice <= 0) {
       continue;
@@ -161,6 +170,7 @@ export async function syncCatalystHistoryToCloud(
     const existing = existingCloudMap.get(safeId);
     const docRef = doc(db, 'users', uid, 'catalystHistory', safeId);
     const path = `users/${uid}/catalystHistory/${safeId}`;
+    const lastCheckedIso = (rec.lastCheckedAt || new Date().toISOString()).slice(0, 40);
 
     if (!existing) {
       try {
@@ -175,12 +185,15 @@ export async function syncCatalystHistoryToCloud(
           outcome: rec.outcome,
           predictionJson,
           outcomeJson,
-          lastCheckedAt: (rec.lastCheckedAt || '').slice(0, 40),
+          lastCheckedAt: lastCheckedIso,
         });
         existingCloudMap.set(safeId, {
           status: rec.status,
           outcome: rec.outcome,
-          lastCheckedAt: rec.lastCheckedAt,
+          lastCheckedAt: lastCheckedIso,
+          sessionsObserved: rec.sessionsObserved,
+          peakHigh: rec.peakHigh,
+          peakLow: rec.peakLow,
         });
         synced += 1;
       } catch (err) {
@@ -189,11 +202,13 @@ export async function syncCatalystHistoryToCloud(
       continue;
     }
 
-    // Only write outcome update if status/outcome/check timestamp actually changed
+    // Only write outcome update when evaluation status, outcome, or observed price stats actually changed
     if (
       existing.status === rec.status &&
       existing.outcome === rec.outcome &&
-      existing.lastCheckedAt === rec.lastCheckedAt
+      (existing.sessionsObserved ?? 0) === rec.sessionsObserved &&
+      (existing.peakHigh ?? null) === (rec.peakHigh ?? null) &&
+      (existing.peakLow ?? null) === (rec.peakLow ?? null)
     ) {
       continue;
     }
@@ -203,12 +218,15 @@ export async function syncCatalystHistoryToCloud(
         status: rec.status,
         outcome: rec.outcome,
         outcomeJson,
-        lastCheckedAt: (rec.lastCheckedAt || '').slice(0, 40),
+        lastCheckedAt: lastCheckedIso,
       });
       existingCloudMap.set(safeId, {
         status: rec.status,
         outcome: rec.outcome,
-        lastCheckedAt: rec.lastCheckedAt,
+        lastCheckedAt: lastCheckedIso,
+        sessionsObserved: rec.sessionsObserved,
+        peakHigh: rec.peakHigh,
+        peakLow: rec.peakLow,
       });
       synced += 1;
     } catch (err) {

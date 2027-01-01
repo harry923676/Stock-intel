@@ -3,15 +3,15 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/index.ts": {
+    "api/index.mjs": {
       "maxDuration": 30,
-      "includeFiles": "firebase-applet-config.json"
+      "includeFiles": "{firebase-applet-config.json,.cache/market/**,.cache/news/**,.cache/universe/**,.cache/bmp/**,.cache/screener/**,.cache/options/**,.cache/pattern-scanner/latest-scan.json,.cache/pattern-scanner/alerts.json,.cache/pattern-scanner/nifty500-constituents.json}"
     }
   },
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "/api/index?__api_path=$1"
+      "destination": "/api/index.mjs?__api_path=$1"
     },
     {
       "source": "/((?!api/).*)",

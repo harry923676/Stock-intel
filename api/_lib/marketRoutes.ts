@@ -19,11 +19,16 @@ import { resolveQuerySymbol, type LiveSmartApiQuoteInput } from '../../src/lib/q
 import { getRecentIstTradingDates } from '../../src/lib/screenerEngine.ts';
 import { getFoCache } from './optionsRoutes.ts';
 import {
+  fetchNseJson,
   fetchNseLiveIndices,
   fetchNseLiveMarketQuoteInput,
 } from './nseLiveClient.ts';
 import type { MarketIndex, StockHistoryData } from '../../src/types/market.ts';
-import { getWritableCacheDir, resolveReadableCacheFile } from './cachePaths.ts';
+import {
+  getWritableCacheDir,
+  isServerlessRuntime,
+  resolveReadableCacheFile,
+} from './cachePaths.ts';
 
 const YAHOO_HEADERS = {
   'User-Agent':
@@ -60,6 +65,45 @@ let indicesInFlight: Promise<{ indices: MarketIndex[]; nseIndexDate: string | nu
 const quoteCache = new Map<string, CachedEntry<ParsedYahooQuote>>();
 const historyCache = new Map<string, CachedEntry<StockHistoryData>>();
 
+const INDICES_CACHE_FILE = path.join(getWritableCacheDir('market'), 'indices.json');
+
+function readIndicesDisk(): { indices: MarketIndex[]; nseIndexDate: string | null; fetchedAt: string } | null {
+  try {
+    const readable = resolveReadableCacheFile('market', 'indices.json');
+    if (!fs.existsSync(readable)) return null;
+    const raw = JSON.parse(fs.readFileSync(readable, 'utf8')) as {
+      indices?: MarketIndex[];
+      nseIndexDate?: string | null;
+      fetchedAt?: string;
+    };
+    if (!raw || !Array.isArray(raw.indices) || raw.indices.length === 0) return null;
+    return {
+      indices: raw.indices,
+      nseIndexDate: raw.nseIndexDate ?? null,
+      fetchedAt: typeof raw.fetchedAt === 'string' ? raw.fetchedAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeIndicesDisk(data: { indices: MarketIndex[]; nseIndexDate: string | null; fetchedAt: string }): void {
+  if (data.indices.length === 0) return;
+  try {
+    fs.mkdirSync(path.dirname(INDICES_CACHE_FILE), { recursive: true });
+    fs.writeFileSync(INDICES_CACHE_FILE, JSON.stringify(data), 'utf8');
+  } catch {
+    // Non-fatal
+  }
+}
+
+function withSoftTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([
+    promise.catch(() => fallback),
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+
 export async function fetchYahooChartRaw(
   yahooSymbol: string,
   range: '5d' | '3mo' | '1y',
@@ -73,7 +117,7 @@ export async function fetchYahooChartRaw(
   try {
     const resp = await fetch(url, {
       headers: YAHOO_HEADERS,
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(isServerlessRuntime() ? 4500 : 7000),
     });
     if (!resp.ok) return null;
     return (await resp.json()) as YahooChartRawPayload;
@@ -89,26 +133,37 @@ async function fetchNseIndexCloseRows(): Promise<{ rows: NseIndexCloseRow[]; dat
   if (nseIndexCsvInFlight) return nseIndexCsvInFlight;
 
   const p = (async () => {
-    const candidates = getRecentIstTradingDates(new Date(), 8);
-    for (const c of candidates) {
-      // Hardcoded NSE India index archive host.
-      const url = `https://nsearchives.nseindia.com/content/indices/ind_close_all_${c.nseDdMmYyyy}.csv`;
-      try {
-        const resp = await fetch(url, {
-          headers: NSE_CSV_HEADERS,
-          signal: AbortSignal.timeout(8000),
-        });
-        if (!resp.ok) continue;
-        const text = await resp.text();
-        if (!text || text.trimStart().startsWith('<')) continue;
-        const rows = parseNseIndexCloseCsv(text);
-        if (rows.length > 5) {
-          const val = { rows, date: rows[0]?.indexDate ?? c.iso };
-          nseIndexCsvCache = { value: val, expiresAt: Date.now() + NSE_INDEX_CSV_TTL_MS };
-          return val;
-        }
-      } catch {
-        // Try previous weekday
+    const serverless = isServerlessRuntime();
+    const candidates = getRecentIstTradingDates(new Date(), serverless ? 4 : 8);
+    const timeoutMs = serverless ? 2600 : 6000;
+
+    for (let i = 0; i < candidates.length; i += 4) {
+      const batch = candidates.slice(i, i + 4);
+      const fetched = await Promise.all(
+        batch.map(async (c) => {
+          const url = `https://nsearchives.nseindia.com/content/indices/ind_close_all_${c.nseDdMmYyyy}.csv`;
+          try {
+            const resp = await fetch(url, {
+              headers: NSE_CSV_HEADERS,
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+            if (!resp.ok) return null;
+            const text = await resp.text();
+            if (!text || text.trimStart().startsWith('<')) return null;
+            const rows = parseNseIndexCloseCsv(text);
+            if (rows.length > 5) {
+              return { rows, date: rows[0]?.indexDate ?? c.iso };
+            }
+          } catch {
+            // Try next candidate
+          }
+          return null;
+        })
+      );
+      const hit = fetched.find((x): x is { rows: NseIndexCloseRow[]; date: string } => x !== null);
+      if (hit) {
+        nseIndexCsvCache = { value: hit, expiresAt: Date.now() + NSE_INDEX_CSV_TTL_MS };
+        return hit;
       }
     }
     return nseIndexCsvCache?.value ?? { rows: [], date: null };
@@ -161,11 +216,12 @@ export async function getUnifiedMarketIndicesPayload(): Promise<{
     const yahooTargets = GLOBAL_AND_INDIA_INDEX_SLOTS.map((s) => s.yahooSymbol).filter(
       (s): s is string => Boolean(s)
     );
+    const nseSoftCap = isServerlessRuntime() ? 3200 : 8000;
 
     const [nseLiveMap, nseIdxRes, niftyFutures, yahooEntries] = await Promise.all([
-      fetchNseLiveIndices().catch(() => null),
-      fetchNseIndexCloseRows(),
-      getNiftyFuturesFromFo(),
+      withSoftTimeout(fetchNseLiveIndices(), nseSoftCap, null),
+      withSoftTimeout(fetchNseIndexCloseRows(), nseSoftCap, { rows: [], date: null }),
+      withSoftTimeout(getNiftyFuturesFromFo(), nseSoftCap, null),
       Promise.all(
         yahooTargets.map(async (ySym) => {
           const cached = quoteCache.get(ySym);
@@ -194,11 +250,21 @@ export async function getUnifiedMarketIndicesPayload(): Promise<{
       niftyFutures,
     });
 
+    if (indices.length === 0) {
+      const diskFallback = indicesCache?.value ?? readIndicesDisk();
+      if (diskFallback && diskFallback.indices.length > 0) {
+        return diskFallback;
+      }
+    }
+
     const payload = {
       indices,
       nseIndexDate: nseIdxRes.date,
       fetchedAt: new Date().toISOString(),
     };
+    if (indices.length > 0) {
+      writeIndicesDisk(payload);
+    }
     indicesCache = {
       value: payload,
       expiresAt: Date.now() + (indices.length > 0 ? INDEX_CACHE_TTL_MS : 3000),
@@ -270,9 +336,10 @@ export async function fetchBestMarketQuoteForSymbol(
   const upper = rawSymbol.trim().toUpperCase();
   if (!SAFE_SYMBOL_RE.test(upper)) return null;
   const resolved = resolveQuerySymbol(upper);
+  const nseCap = isServerlessRuntime() ? 2200 : 7000;
 
   if (INDEX_SPOT_YAHOO_MAP[resolved]) {
-    const nseMap = await fetchNseLiveIndices().catch(() => null);
+    const nseMap = await withSoftTimeout(fetchNseLiveIndices(), nseCap, null);
     const nseName =
       resolved === 'NIFTY'
         ? 'NIFTY 50'
@@ -300,7 +367,7 @@ export async function fetchBestMarketQuoteForSymbol(
       };
     }
   } else {
-    const nseEq = await fetchNseLiveMarketQuoteInput(resolved).catch(() => null);
+    const nseEq = await withSoftTimeout(fetchNseLiveMarketQuoteInput(resolved), nseCap, null);
     if (nseEq && nseEq.ltp > 0) {
       return nseEq;
     }
@@ -466,17 +533,29 @@ function isFiiDiiFresh(data: FiiDiiFlowData | null): boolean {
 }
 
 async function fetchLiveNseFiiDii(): Promise<FiiDiiFlowData | null> {
-  const resp = await fetch('https://www.nseindia.com/api/fiidiiTradeReact', {
-    headers: {
-      'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-      Accept: 'application/json, text/plain, */*',
-      Referer: 'https://www.nseindia.com/reports/fii-dii',
-    },
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!resp.ok) return null;
-  const json = (await resp.json()) as unknown;
+  let json: unknown = await fetchNseJson('/api/fiidiiTradeReact', isServerlessRuntime() ? 2500 : 6000);
+  if (!json) {
+    try {
+      const resp = await fetch('https://www.nseindia.com/api/fiidiiTradeReact', {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'application/json, text/plain, */*',
+          Referer: 'https://www.nseindia.com/reports/fii-dii',
+        },
+        signal: AbortSignal.timeout(isServerlessRuntime() ? 3000 : 7000),
+      });
+      if (resp.ok) {
+        const text = await resp.text();
+        if (text && !text.trimStart().startsWith('<')) {
+          json = JSON.parse(text) as unknown;
+        }
+      }
+    } catch {
+      // Fall back to disk cache below
+    }
+  }
+  if (!json) return null;
   const parsed = parseNseFiiDiiResponse(json, new Date().toISOString());
   if (parsed) {
     fiiDiiMemCache = parsed;

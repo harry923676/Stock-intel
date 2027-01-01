@@ -11,9 +11,10 @@ import {
   type NseLiveOptionChainResult,
 } from '../../src/lib/nseLiveEngine.ts';
 import type { LiveSmartApiQuoteInput } from '../../src/lib/quoteResolver.ts';
+import { isServerlessRuntime } from './cachePaths.ts';
 
 // Strictly hardcoded official NSE India domain (prevents SSRF).
-const NSE_ORIGIN = 'https://www.nseindia.in';
+const NSE_ORIGIN = 'https://www.nseindia.com';
 const NSE_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -229,12 +230,13 @@ async function ensureNseSessionCookie(forceRefresh = false): Promise<string> {
       }
     };
 
+    const cookieTimeoutMs = isServerlessRuntime() ? 2200 : 6000;
     try {
       const home = await http2GetWithSlot(
         '/',
         '',
         'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        6000
+        cookieTimeoutMs
       );
       absorb(home.setCookies);
     } catch {
@@ -244,16 +246,19 @@ async function ensureNseSessionCookie(forceRefresh = false): Promise<string> {
     const currentHeader = Array.from(jar.entries())
       .map(([k, v]) => `${k}=${v}`)
       .join('; ');
-    try {
-      const oc = await http2GetWithSlot(
-        '/option-chain',
-        currentHeader,
-        'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        6000
-      );
-      absorb(oc.setCookies);
-    } catch {
-      // Use partial cookies if available
+    // Only probe /option-chain cookie hop if home succeeded or on non-serverless hosts
+    if (jar.size > 0 || !isServerlessRuntime()) {
+      try {
+        const oc = await http2GetWithSlot(
+          '/option-chain',
+          currentHeader,
+          'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          cookieTimeoutMs
+        );
+        absorb(oc.setCookies);
+      } catch {
+        // Use partial cookies if available
+      }
     }
 
     const header = Array.from(jar.entries())
@@ -261,7 +266,7 @@ async function ensureNseSessionCookie(forceRefresh = false): Promise<string> {
       .join('; ');
     cookieSession = {
       cookieHeader: header,
-      expiresAt: Date.now() + (header ? COOKIE_TTL_MS : 30_000),
+      expiresAt: Date.now() + (header ? COOKIE_TTL_MS : 45_000),
     };
     return header;
   })();
@@ -274,14 +279,28 @@ async function ensureNseSessionCookie(forceRefresh = false): Promise<string> {
   }
 }
 
-async function fetchNseJson(reqPath: string, timeoutMs = 7500): Promise<unknown | null> {
+export async function fetchNseJson(reqPath: string, timeoutMs?: number): Promise<unknown | null> {
+  const effectiveTimeout = timeoutMs ?? (isServerlessRuntime() ? 2500 : 7500);
   try {
     const cookie = await ensureNseSessionCookie(false);
-    let resp = await http2GetWithSlot(reqPath, cookie, 'application/json, text/plain, */*', timeoutMs);
+    if (isServerlessRuntime() && !cookie) {
+      return null;
+    }
+    let resp = await http2GetWithSlot(
+      reqPath,
+      cookie,
+      'application/json, text/plain, */*',
+      effectiveTimeout
+    );
     if (resp.status === 401 || resp.status === 403 || resp.status === 302) {
       const freshCookie = await ensureNseSessionCookie(true);
       if (freshCookie) {
-        resp = await http2GetWithSlot(reqPath, freshCookie, 'application/json, text/plain, */*', timeoutMs);
+        resp = await http2GetWithSlot(
+          reqPath,
+          freshCookie,
+          'application/json, text/plain, */*',
+          effectiveTimeout
+        );
       }
     }
     if (resp.status !== 200 || !resp.body || resp.body.trimStart().startsWith('<')) {
@@ -303,7 +322,7 @@ export async function fetchNseLiveIndices(): Promise<Record<string, NseLiveIndex
   if (indicesInFlight) return indicesInFlight;
 
   const p = (async () => {
-    const json = await fetchNseJson('/api/allIndices', 7000);
+    const json = await fetchNseJson('/api/allIndices', isServerlessRuntime() ? 2500 : 7000);
     if (!json) return null;
     const parsed = parseNseAllIndices(json);
     if (Object.keys(parsed).length === 0) return null;
@@ -338,7 +357,7 @@ export async function fetchNseLiveEquityQuote(rawSymbol: string): Promise<NseLiv
     const reqPath = `/api/NextApi/apiClient/GetQuoteApi?functionName=getSymbolData&marketType=N&series=EQ&symbol=${encodeURIComponent(
       symbol
     )}`;
-    const json = await fetchNseJson(reqPath, 7000);
+    const json = await fetchNseJson(reqPath, isServerlessRuntime() ? 2500 : 7000);
     if (!json) return null;
     const parsed = parseNseNextEquityQuote(json);
     if (!parsed) return null;
@@ -392,7 +411,7 @@ export async function fetchNseLiveOptionChain(params: {
       symbol
     )}&expiry=${encodeURIComponent(nseExpiry)}`;
 
-    const json = await fetchNseJson(reqPath, 8000);
+    const json = await fetchNseJson(reqPath, isServerlessRuntime() ? 3000 : 8000);
     if (!json) return null;
     const converted = convertNseOptionChainV3ToOverlay({
       payload: json,

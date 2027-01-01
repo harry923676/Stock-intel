@@ -1,5 +1,5 @@
-import type { LiveOptionOverlayItem, OptionType } from './optionChainEngine';
-import type { LiveSmartApiQuoteInput } from './quoteResolver';
+import type { LiveOptionOverlayItem, OptionType } from './optionChainEngine.ts';
+import type { LiveSmartApiQuoteInput } from './quoteResolver.ts';
 
 export interface NseLiveIndexQuote {
   indexName: string;

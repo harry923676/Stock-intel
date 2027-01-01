@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response } from 'express';
-import { getScreenerCache } from '../index.ts';
+import { getScreenerCache } from './screenerService.ts';
 import { getTop1000Universe, isSymbolInTop1000 } from './top1000Universe.ts';
 import { fetchYahooChartRaw } from './marketRoutes.ts';
 import { resolveQuotesAndTrends } from './directionGateService.ts';
@@ -18,6 +18,7 @@ import {
   buildCatalystHistoryRecord,
   computeCatalystHistoryStats,
   evaluateCatalystOutcome,
+  mergeCatalystHistoryRecords,
   upgradePendingRecordWindow,
   type CatalystHistoryRecord,
   type OhlcDailyBar,
@@ -31,7 +32,11 @@ import type {
   SourceReference,
   VerificationStatus,
 } from '../../src/types/market.ts';
-import { getWritableCacheDir, resolveReadableCacheFile } from './cachePaths.ts';
+import {
+  getWritableCacheDir,
+  isServerlessRuntime,
+  resolveReadableCacheFile,
+} from './cachePaths.ts';
 
 const NEWS_CACHE_DIR = getWritableCacheDir('news');
 const NEWS_CACHE_FILE = path.join(NEWS_CACHE_DIR, 'live-catalysts.json');
@@ -564,14 +569,21 @@ function buildEventFromRss(
 }
 
 async function discoverLiveCatalysts(): Promise<CachedLiveCatalysts> {
+  const serverless = isServerlessRuntime();
+  const screenerCapMs = serverless ? 2200 : 8000;
+  const rssTimeoutMs = serverless ? 4500 : 9000;
+
   const [screenerCache, universe, ...feedTexts] = await Promise.all([
-    getScreenerCache(false).catch(() => null),
+    Promise.race([
+      getScreenerCache(false).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), screenerCapMs)),
+    ]),
     getTop1000Universe(false),
     ...RSS_FEEDS.map(async (url) => {
       try {
         const resp = await fetch(url, {
           headers: { 'User-Agent': 'Mozilla/5.0 (StockIntelAI Live Catalyst Feed)' },
-          signal: AbortSignal.timeout(9_000),
+          signal: AbortSignal.timeout(rssTimeoutMs),
         });
         if (!resp.ok) return { url, xml: '' };
         return { url, xml: await resp.text() };
@@ -776,9 +788,24 @@ newsRouter.get('/live-catalysts', async (req: Request, res: Response) => {
       });
     }
     const result = await inflightFetch;
+    const filteredEvents = filterToTop1000(result.events);
+    if (filteredEvents.length === 0) {
+      const stale = memoryCache ?? readDiskCache();
+      if (stale && stale.events.length > 0) {
+        const aligned = await applyServerDirectionAlignment(filterToTop1000(stale.events));
+        res.json({
+          ...stale,
+          events: aligned,
+          cached: true,
+          stale: true,
+          universeLimit: universe?.totalCount ?? 1000,
+        });
+        return;
+      }
+    }
     res.json({
       ...result,
-      events: filterToTop1000(result.events),
+      events: filteredEvents,
       cached: false,
       universeLimit: universe?.totalCount ?? 1000,
     });
@@ -992,74 +1019,148 @@ newsRouter.post('/history/record', async (req: Request, res: Response) => {
   });
 });
 
-let inflightVerify: Promise<{
+function sanitizeClientHistoryRecords(raw: unknown): CatalystHistoryRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const valid: CatalystHistoryRecord[] = [];
+  for (const item of raw.slice(0, 200)) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Partial<CatalystHistoryRecord>;
+    if (
+      typeof r.id !== 'string' ||
+      !r.id ||
+      typeof r.symbol !== 'string' ||
+      !r.symbol ||
+      typeof r.issuedAt !== 'string' ||
+      typeof r.entryPrice !== 'number' ||
+      !Number.isFinite(r.entryPrice) ||
+      r.entryPrice <= 0
+    ) {
+      continue;
+    }
+    if (r.direction !== 'Positive' && r.direction !== 'Negative') continue;
+    valid.push(r as CatalystHistoryRecord);
+  }
+  return valid;
+}
+
+function shouldRecheckEvaluatedMiss(rec: CatalystHistoryRecord): boolean {
+  if (rec.status !== 'Evaluated' || rec.outcome === 'Target Hit') return false;
+  if (!rec.recordedAt || !rec.issuedDate) return false;
+  // Re-evaluate records previously impacted when recordedAt IST date exceeded issuedDate
+  const recordedIst = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(rec.recordedAt));
+  return recordedIst > rec.issuedDate;
+}
+
+async function runHistoryVerificationPass(options?: {
+  clientRecords?: CatalystHistoryRecord[];
+  forceRecheck?: boolean;
+}): Promise<{
   checked: number;
   newlyEvaluated: number;
   upgradedCount: number;
   updatedAt: string;
   records: CatalystHistoryRecord[];
   stats: ReturnType<typeof computeCatalystHistoryStats>;
-}> | null = null;
+}> {
+  const universe = await getTop1000Universe(false);
+  const rawLedger = readHistoryLedger();
+  const baseRecords = mergeCatalystHistoryRecords(
+    rawLedger.records,
+    options?.clientRecords ?? []
+  );
 
-newsRouter.post('/history/verify', async (_req: Request, res: Response) => {
+  let upgradedCount = 0;
+  const normalizedRecords = baseRecords
+    .filter((r) => isSymbolInTop1000(r.symbol, universe))
+    .map((r) => {
+      const resUp = upgradePendingRecordWindow(r);
+      if (resUp.upgraded) upgradedCount += 1;
+      return resUp.record;
+    });
+
+  const needsCheck = (rec: CatalystHistoryRecord) =>
+    rec.status === 'Pending' ||
+    (options?.forceRecheck && rec.outcome !== 'Target Hit') ||
+    shouldRecheckEvaluatedMiss(rec);
+
+  const allTargetSymbols = Array.from(
+    new Set(normalizedRecords.filter(needsCheck).map((r) => r.symbol.toUpperCase()))
+  );
+  const symbolsToFetch = isServerlessRuntime()
+    ? allTargetSymbols.slice(0, 24)
+    : allTargetSymbols;
+
+  const barsBySymbol = new Map<string, OhlcDailyBar[]>();
+  const batchSize = 6;
+  for (let i = 0; i < symbolsToFetch.length; i += batchSize) {
+    const chunk = symbolsToFetch.slice(i, i + batchSize);
+    const fetched = await Promise.all(
+      chunk.map(async (sym) => [sym, await fetchDailyOhlcForSymbol(sym)] as const)
+    );
+    for (const [sym, bars] of fetched) {
+      barsBySymbol.set(sym, bars);
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  let checked = 0;
+  let newlyEvaluated = 0;
+
+  const updatedRecords = normalizedRecords.map((rec) => {
+    if (!needsCheck(rec)) return rec;
+    checked += 1;
+    const bars = barsBySymbol.get(rec.symbol.toUpperCase()) ?? [];
+    if (bars.length === 0) return rec;
+    const wasPending = rec.status !== 'Evaluated';
+    const next = evaluateCatalystOutcome(rec, bars, nowIso, {
+      forceRecheck: !wasPending,
+    });
+    if (
+      (wasPending && next.status === 'Evaluated') ||
+      (!wasPending && next.outcome === 'Target Hit' && rec.outcome !== 'Target Hit')
+    ) {
+      newlyEvaluated += 1;
+    }
+    return next;
+  });
+
+  const mergedChanged = updatedRecords.length !== rawLedger.records.length;
+  const saved =
+    checked > 0 || upgradedCount > 0 || mergedChanged
+      ? writeHistoryLedger(updatedRecords)
+      : rawLedger;
+
+  return {
+    checked,
+    newlyEvaluated,
+    upgradedCount,
+    updatedAt: saved.updatedAt,
+    records: saved.records,
+    stats: computeCatalystHistoryStats(saved.records),
+  };
+}
+
+let inflightVerify: Promise<Awaited<ReturnType<typeof runHistoryVerificationPass>>> | null = null;
+
+newsRouter.post('/history/verify', async (req: Request, res: Response) => {
   try {
+    const body = (req.body ?? {}) as { records?: unknown; forceRecheck?: boolean };
+    const clientRecords = sanitizeClientHistoryRecords(body.records);
+    const forceRecheck = Boolean(body.forceRecheck);
+
+    if (clientRecords.length > 0 || forceRecheck) {
+      const result = await runHistoryVerificationPass({ clientRecords, forceRecheck });
+      res.json(result);
+      return;
+    }
+
     if (!inflightVerify) {
-      inflightVerify = (async () => {
-        const universe = await getTop1000Universe(false);
-        const rawLedger = readHistoryLedger();
-        let upgradedCount = 0;
-        const ledger = {
-          ...rawLedger,
-          records: rawLedger.records
-            .filter((r) => isSymbolInTop1000(r.symbol, universe))
-            .map((r) => {
-              const resUp = upgradePendingRecordWindow(r);
-              if (resUp.upgraded) upgradedCount += 1;
-              return resUp.record;
-            }),
-        };
-        const pendingSymbols = Array.from(
-          new Set(ledger.records.filter((r) => r.status === 'Pending').map((r) => r.symbol))
-        );
-
-        const barsBySymbol = new Map<string, OhlcDailyBar[]>();
-        const batchSize = 6;
-        for (let i = 0; i < pendingSymbols.length; i += batchSize) {
-          const chunk = pendingSymbols.slice(i, i + batchSize);
-          const fetched = await Promise.all(
-            chunk.map(async (sym) => [sym, await fetchDailyOhlcForSymbol(sym)] as const)
-          );
-          for (const [sym, bars] of fetched) {
-            barsBySymbol.set(sym, bars);
-          }
-        }
-
-        const nowIso = new Date().toISOString();
-        let checked = 0;
-        let newlyEvaluated = 0;
-
-        const updatedRecords = ledger.records.map((rec) => {
-          if (rec.status === 'Evaluated') return rec;
-          checked += 1;
-          const bars = barsBySymbol.get(rec.symbol) ?? [];
-          if (bars.length === 0) return rec;
-          const next = evaluateCatalystOutcome(rec, bars, nowIso);
-          if (next.status === 'Evaluated') newlyEvaluated += 1;
-          return next;
-        });
-
-        const saved =
-          checked > 0 || upgradedCount > 0 ? writeHistoryLedger(updatedRecords) : ledger;
-
-        return {
-          checked,
-          newlyEvaluated,
-          upgradedCount,
-          updatedAt: saved.updatedAt,
-          records: saved.records,
-          stats: computeCatalystHistoryStats(saved.records),
-        };
-      })().finally(() => {
+      inflightVerify = runHistoryVerificationPass().finally(() => {
         inflightVerify = null;
       });
     }
