@@ -60,8 +60,12 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`StockIntel AI server listening on http://localhost:${PORT}`);
+  });
+  server.on('error', (err) => {
+    console.error('StockIntel AI HTTP server error:', err);
+    process.exit(1);
   });
 }
 

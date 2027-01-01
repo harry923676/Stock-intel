@@ -1,16 +1,24 @@
 import { useMemo } from 'react';
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import type { MarketIndex } from '../types/market';
+import type { MarketSessionSnapshot } from '../lib/marketHours';
 import { usePriceFlashMap } from '../hooks/usePriceFlash';
 
 interface MarketTickerProps {
   indices: MarketIndex[];
   isLive?: boolean;
+  marketSession?: MarketSessionSnapshot;
   onConnectBroker?: () => void;
 }
 
-export function MarketTicker({ indices, isLive = false, onConnectBroker }: MarketTickerProps) {
-  const hasNseLive = !isLive && indices.some((i) => i.status === 'NSE Live');
+export function MarketTicker({
+  indices,
+  isLive = false,
+  marketSession,
+  onConnectBroker,
+}: MarketTickerProps) {
+  const isClosed = marketSession ? !marketSession.isMarketHours : false;
+  const hasNseLive = !isLive && !isClosed && indices.some((i) => i.status === 'NSE Live');
   const hasRealNonLiveFeed =
     !isLive &&
     (hasNseLive || indices.some((i) => i.status === 'NSE EOD' || i.status === 'Delayed' || i.status === 'Market'));
@@ -30,10 +38,16 @@ export function MarketTicker({ indices, isLive = false, onConnectBroker }: Marke
     >
       <div className="flex items-center overflow-x-auto no-scrollbar divide-x divide-[color-mix(in_srgb,var(--e6-ink)_9%,transparent)]">
         <div className="px-3.5 py-2.5 shrink-0">
-          {isLive ? (
+          {isClosed && marketSession ? (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--e6-muted)] whitespace-nowrap">
+              <span>{marketSession.isHoliday ? `Holiday · ${marketSession.holidayName}` : 'Market Closed'}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono text-[10px] tabular-nums">Close {marketSession.lastTradingDateIso.slice(5)}</span>
+            </span>
+          ) : isLive ? (
             <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-[var(--si-pos)] whitespace-nowrap">
               <span className="e6-led-sage" aria-hidden="true" />
-              Angel One Live
+              {marketSession?.status === 'PRE_OPEN' ? 'Pre-Open · Broker Live' : 'Angel One Live'}
             </span>
           ) : hasRealNonLiveFeed ? (
             onConnectBroker ? (
@@ -43,12 +57,20 @@ export function MarketTicker({ indices, isLive = false, onConnectBroker }: Marke
                 className="inline-flex items-center gap-2 text-[11px] font-semibold text-[var(--e6-accent)] hover:underline whitespace-nowrap cursor-pointer"
               >
                 <span className={hasNseLive ? 'e6-led-sage' : 'e6-led'} data-on="true" aria-hidden="true" />
-                {hasNseLive ? 'NSE Live · Connect Broker' : 'NSE/Global Market · Connect Live'}
+                {marketSession?.status === 'PRE_OPEN'
+                  ? 'Pre-Open · Connect Live'
+                  : hasNseLive
+                    ? 'NSE Live · Connect Broker'
+                    : 'NSE/Global Market · Connect Live'}
               </button>
             ) : (
               <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-[var(--e6-accent)] whitespace-nowrap">
                 <span className={hasNseLive ? 'e6-led-sage' : 'e6-led'} data-on="true" aria-hidden="true" />
-                {hasNseLive ? 'NSE Live' : 'NSE/Global Market'}
+                {marketSession?.status === 'PRE_OPEN'
+                  ? 'Pre-Open · Live'
+                  : hasNseLive
+                    ? 'NSE Live'
+                    : 'NSE/Global Market'}
               </span>
             )
           ) : onConnectBroker ? (

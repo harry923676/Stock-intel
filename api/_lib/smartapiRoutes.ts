@@ -6,6 +6,11 @@ import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
 import {
+  buildMarketSessionResponseMeta,
+  getMarketSessionSnapshot,
+} from '../../src/lib/marketHours.ts';
+import type { MarketIndex } from '../../src/types/market.ts';
+import {
   buildEquityTokenMap,
   chunkExchangeTokens,
   classifySmartApiFailure,
@@ -1247,8 +1252,31 @@ smartApiRouter.delete('/credentials', async (req: AuthedRequest, res: Response) 
   res.json({ deleted: true, hasCredentials: false, connected: false });
 });
 
+const closingSmartIndicesCache = new Map<
+  string,
+  { sessionDate: string; indices: MarketIndex[]; updatedAt: string }
+>();
+const closingSmartQuotesCache = new Map<
+  string,
+  { sessionDate: string; quotes: Record<string, NormalizedSmartApiQuote>; updatedAt: string }
+>();
+
 smartApiRouter.get('/indices', async (req: AuthedRequest, res: Response) => {
   const user = req.firebaseUser!;
+  const session = getMarketSessionSnapshot();
+  if (!session.isMarketHours) {
+    const cached = closingSmartIndicesCache.get(user.uid);
+    if (cached && cached.sessionDate === session.lastTradingDateIso) {
+      res.json({
+        indices: cached.indices,
+        updatedAt: cached.updatedAt,
+        source: 'angelone-smartapi',
+        marketSession: buildMarketSessionResponseMeta(session, true),
+      });
+      return;
+    }
+  }
+
   const { entry } = await resolveVault(user);
   if (!entry) {
     res.status(401).json({ requiresTotp: true, error: 'Angel One SmartAPI is not connected.' });
@@ -1271,7 +1299,19 @@ smartApiRouter.get('/indices', async (req: AuthedRequest, res: Response) => {
 
   const updatedAt = new Date().toISOString();
   const indices = mapRawIndicesToMarketIndices(result.fetched, updatedAt);
-  res.json({ indices, updatedAt, source: 'angelone-smartapi' });
+  if (!session.isMarketHours && indices.length > 0) {
+    closingSmartIndicesCache.set(user.uid, {
+      sessionDate: session.lastTradingDateIso,
+      indices,
+      updatedAt,
+    });
+  }
+  res.json({
+    indices,
+    updatedAt,
+    source: 'angelone-smartapi',
+    marketSession: buildMarketSessionResponseMeta(session, !session.isMarketHours),
+  });
 });
 
 smartApiRouter.post('/quotes', async (req: AuthedRequest, res: Response) => {
@@ -1280,6 +1320,35 @@ smartApiRouter.post('/quotes', async (req: AuthedRequest, res: Response) => {
   if (!parsed.success) {
     res.status(400).json({ error: 'Provide between 1 and 50 valid symbols.' });
     return;
+  }
+
+  const session = getMarketSessionSnapshot();
+  const reqUpper = Array.from(new Set(parsed.data.symbols.map((s) => s.toUpperCase())));
+  let cachedBucket = closingSmartQuotesCache.get(user.uid);
+  if (!cachedBucket || cachedBucket.sessionDate !== session.lastTradingDateIso) {
+    cachedBucket = { sessionDate: session.lastTradingDateIso, quotes: {}, updatedAt: '' };
+  }
+
+  let symbolsToFetch = reqUpper;
+  const cachedHits: Record<string, NormalizedSmartApiQuote> = {};
+  if (!session.isMarketHours) {
+    symbolsToFetch = [];
+    for (const sym of reqUpper) {
+      if (cachedBucket.quotes[sym]) {
+        cachedHits[sym] = cachedBucket.quotes[sym];
+      } else {
+        symbolsToFetch.push(sym);
+      }
+    }
+    if (symbolsToFetch.length === 0) {
+      res.json({
+        quotes: cachedHits,
+        updatedAt: cachedBucket.updatedAt || new Date().toISOString(),
+        source: 'angelone-smartapi',
+        marketSession: buildMarketSessionResponseMeta(session, true),
+      });
+      return;
+    }
   }
 
   const { entry } = await resolveVault(user);
@@ -1293,8 +1362,7 @@ smartApiRouter.post('/quotes', async (req: AuthedRequest, res: Response) => {
     const exchangeTokens: Record<string, string[]> = {};
     const tokenToReqSymbols = new Map<string, string[]>();
 
-    for (const rawSym of parsed.data.symbols) {
-      const upper = rawSym.toUpperCase();
+    for (const upper of symbolsToFetch) {
       const hit = tokenMap.get(upper);
       if (!hit) continue;
       if (!exchangeTokens[hit.exchange]) exchangeTokens[hit.exchange] = [];
@@ -1308,7 +1376,12 @@ smartApiRouter.post('/quotes', async (req: AuthedRequest, res: Response) => {
     }
 
     if (Object.keys(exchangeTokens).length === 0) {
-      res.json({ quotes: {}, updatedAt: new Date().toISOString(), source: 'angelone-smartapi' });
+      res.json({
+        quotes: cachedHits,
+        updatedAt: new Date().toISOString(),
+        source: 'angelone-smartapi',
+        marketSession: buildMarketSessionResponseMeta(session, !session.isMarketHours),
+      });
       return;
     }
 
@@ -1321,20 +1394,29 @@ smartApiRouter.post('/quotes', async (req: AuthedRequest, res: Response) => {
       return;
     }
 
-    const quotes: Record<string, NormalizedSmartApiQuote> = {};
+    const updatedAt = new Date().toISOString();
+    const quotes: Record<string, NormalizedSmartApiQuote> = { ...cachedHits };
     for (const raw of result.fetched) {
       const norm = normalizeSmartApiQuote(raw);
       if (!norm) continue;
       const reqSymbols = tokenToReqSymbols.get(`${norm.exchange}:${norm.symbolToken}`) ?? [];
       for (const sym of reqSymbols) {
         quotes[sym] = norm;
+        if (!session.isMarketHours) {
+          cachedBucket.quotes[sym] = norm;
+        }
       }
+    }
+    if (!session.isMarketHours) {
+      cachedBucket.updatedAt = updatedAt;
+      closingSmartQuotesCache.set(user.uid, cachedBucket);
     }
 
     res.json({
       quotes,
-      updatedAt: new Date().toISOString(),
+      updatedAt,
       source: 'angelone-smartapi',
+      marketSession: buildMarketSessionResponseMeta(session, !session.isMarketHours),
     });
   } catch (err) {
     res.status(502).json({

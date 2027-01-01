@@ -13,6 +13,171 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { z } from "zod";
 
+// src/lib/marketHours.ts
+var MARKET_PRE_OPEN_MINUTES = 9 * 60;
+var MARKET_REGULAR_OPEN_MINUTES = 9 * 60 + 15;
+var MARKET_CLOSE_MINUTES = 15 * 60 + 30;
+var IST_OFFSET_MS = 5.5 * 60 * 60 * 1e3;
+var NSE_TRADING_HOLIDAYS = {
+  // 2026
+  "2026-01-15": "Municipal Election - Maharashtra",
+  "2026-01-26": "Republic Day",
+  "2026-03-03": "Holi",
+  "2026-03-26": "Shri Ram Navami",
+  "2026-03-31": "Shri Mahavir Jayanti",
+  "2026-04-03": "Good Friday",
+  "2026-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+  "2026-05-01": "Maharashtra Day",
+  "2026-05-28": "Bakri Id",
+  "2026-06-26": "Muharram",
+  "2026-09-14": "Ganesh Chaturthi",
+  "2026-10-02": "Mahatma Gandhi Jayanti",
+  "2026-10-20": "Dussehra",
+  "2026-11-10": "Diwali-Balipratipada",
+  "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
+  "2026-12-25": "Christmas",
+  // 2027
+  "2027-01-26": "Republic Day",
+  "2027-03-10": "Id-Ul-Fitr (Ramadan Eid)",
+  "2027-03-22": "Holi",
+  "2027-03-26": "Good Friday",
+  "2027-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+  "2027-04-15": "Shri Ram Navami",
+  "2027-04-19": "Shri Mahavir Jayanti",
+  "2027-05-17": "Bakri Id",
+  "2027-06-16": "Muharram",
+  "2027-10-29": "Diwali Laxmi Pujan"
+};
+var WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+var MONTH_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec"
+];
+function toIstDateIso(istDate) {
+  return istDate.toISOString().slice(0, 10);
+}
+function getNseHolidayName(istDateIso) {
+  return NSE_TRADING_HOLIDAYS[istDateIso];
+}
+function isNseTradingDateIso(istDateIso) {
+  const [y, m, d] = istDateIso.split("-").map(Number);
+  if (!y || !m || !d) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const day = dt.getUTCDay();
+  if (day === 0 || day === 6) return false;
+  return !NSE_TRADING_HOLIDAYS[istDateIso];
+}
+function findPrevTradingDateIso(istDate, includeSelf) {
+  const cursor = new Date(istDate.getTime());
+  if (!includeSelf) {
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  for (let i = 0; i < 15; i++) {
+    const iso = toIstDateIso(cursor);
+    if (isNseTradingDateIso(iso)) return iso;
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  return toIstDateIso(cursor);
+}
+function findNextTradingDateIso(istDate, includeSelf) {
+  const cursor = new Date(istDate.getTime());
+  if (!includeSelf) {
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  for (let i = 0; i < 15; i++) {
+    const iso = toIstDateIso(cursor);
+    if (isNseTradingDateIso(iso)) return iso;
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return toIstDateIso(cursor);
+}
+function formatShortTradingDate(dateIso) {
+  const [y, m, d] = dateIso.split("-").map(Number);
+  if (!y || !m || !d) return dateIso;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return `${WEEKDAY_SHORT[dt.getUTCDay()]} ${String(d).padStart(2, "0")} ${MONTH_SHORT[m - 1]}`;
+}
+function getMarketSessionSnapshot(now = /* @__PURE__ */ new Date()) {
+  const ist = new Date(now.getTime() + IST_OFFSET_MS);
+  const hh = String(ist.getUTCHours()).padStart(2, "0");
+  const mm = String(ist.getUTCMinutes()).padStart(2, "0");
+  const ss = String(ist.getUTCSeconds()).padStart(2, "0");
+  const istTime = `${hh}:${mm}:${ss} IST`;
+  const istDateIso = toIstDateIso(ist);
+  const day = ist.getUTCDay();
+  const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const holidayName = getNseHolidayName(istDateIso);
+  const isWeekend = day === 0 || day === 6;
+  const isHoliday = !isWeekend && Boolean(holidayName);
+  const isTradingDay = !isWeekend && !isHoliday;
+  let status;
+  if (isWeekend) {
+    status = "WEEKEND_CLOSED";
+  } else if (isHoliday) {
+    status = "HOLIDAY_CLOSED";
+  } else if (minutes >= MARKET_REGULAR_OPEN_MINUTES && minutes < MARKET_CLOSE_MINUTES) {
+    status = "MARKET_OPEN";
+  } else if (minutes >= MARKET_PRE_OPEN_MINUTES && minutes < MARKET_REGULAR_OPEN_MINUTES) {
+    status = "PRE_OPEN";
+  } else if (minutes < MARKET_PRE_OPEN_MINUTES) {
+    status = "PRE_MARKET";
+  } else {
+    status = "POST_MARKET";
+  }
+  const isMarketHours = status === "PRE_OPEN" || status === "MARKET_OPEN";
+  const lastTradingDateIso = status === "MARKET_OPEN" || status === "PRE_OPEN" || status === "POST_MARKET" ? istDateIso : findPrevTradingDateIso(ist, false);
+  const nextOpenDateIso = status === "PRE_MARKET" ? istDateIso : isMarketHours ? istDateIso : findNextTradingDateIso(ist, false);
+  const nextOpenLabel = nextOpenDateIso === istDateIso ? "Today 09:00 IST" : `${formatShortTradingDate(nextOpenDateIso)} 09:00 IST`;
+  const statusLabel = status === "MARKET_OPEN" ? "Market Open \xB7 Live" : status === "PRE_OPEN" ? "Pre-Open \xB7 Live" : status === "HOLIDAY_CLOSED" ? `Holiday \xB7 ${holidayName}` : status === "WEEKEND_CLOSED" ? "Market Closed \xB7 Weekend" : status === "PRE_MARKET" ? "Pre-Market \xB7 Opens 09:00 IST" : "Market Closed \xB7 Post-Close";
+  return {
+    status,
+    isMarketHours,
+    isHoliday,
+    holidayName,
+    isTradingDay,
+    istTime,
+    istDateIso,
+    lastTradingDateIso,
+    nextOpenDateIso,
+    nextOpenLabel,
+    statusLabel
+  };
+}
+function isSnapshotPostCloseSynced(fetchedAtIso, lastTradingDateIso) {
+  if (!fetchedAtIso) return false;
+  const ms = Date.parse(fetchedAtIso);
+  if (!Number.isFinite(ms)) return false;
+  const ist = new Date(ms + IST_OFFSET_MS);
+  const fetchedDate = toIstDateIso(ist);
+  if (fetchedDate > lastTradingDateIso) return true;
+  if (fetchedDate < lastTradingDateIso) return false;
+  const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  return minutes >= MARKET_CLOSE_MINUTES;
+}
+function buildMarketSessionResponseMeta(session, closingSyncDone) {
+  return {
+    status: session.status,
+    isMarketHours: session.isMarketHours,
+    isHoliday: session.isHoliday,
+    holidayName: session.holidayName,
+    lastTradingDate: session.lastTradingDateIso,
+    nextOpenLabel: session.nextOpenLabel,
+    statusLabel: session.statusLabel,
+    closingSyncDone,
+    refreshAllowed: session.isMarketHours || !closingSyncDone
+  };
+}
+
 // src/lib/smartApiEngine.ts
 var SMARTAPI_SESSION_TTL_MS = 24 * 60 * 60 * 1e3;
 var SMARTAPI_INDICES = [
@@ -2194,8 +2359,23 @@ smartApiRouter.delete("/credentials", async (req, res) => {
   await deleteVaultFromFirestore(user);
   res.json({ deleted: true, hasCredentials: false, connected: false });
 });
+var closingSmartIndicesCache = /* @__PURE__ */ new Map();
+var closingSmartQuotesCache = /* @__PURE__ */ new Map();
 smartApiRouter.get("/indices", async (req, res) => {
   const user = req.firebaseUser;
+  const session = getMarketSessionSnapshot();
+  if (!session.isMarketHours) {
+    const cached = closingSmartIndicesCache.get(user.uid);
+    if (cached && cached.sessionDate === session.lastTradingDateIso) {
+      res.json({
+        indices: cached.indices,
+        updatedAt: cached.updatedAt,
+        source: "angelone-smartapi",
+        marketSession: buildMarketSessionResponseMeta(session, true)
+      });
+      return;
+    }
+  }
   const { entry } = await resolveVault(user);
   if (!entry) {
     res.status(401).json({ requiresTotp: true, error: "Angel One SmartAPI is not connected." });
@@ -2215,7 +2395,19 @@ smartApiRouter.get("/indices", async (req, res) => {
   }
   const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
   const indices = mapRawIndicesToMarketIndices(result.fetched, updatedAt);
-  res.json({ indices, updatedAt, source: "angelone-smartapi" });
+  if (!session.isMarketHours && indices.length > 0) {
+    closingSmartIndicesCache.set(user.uid, {
+      sessionDate: session.lastTradingDateIso,
+      indices,
+      updatedAt
+    });
+  }
+  res.json({
+    indices,
+    updatedAt,
+    source: "angelone-smartapi",
+    marketSession: buildMarketSessionResponseMeta(session, !session.isMarketHours)
+  });
 });
 smartApiRouter.post("/quotes", async (req, res) => {
   const user = req.firebaseUser;
@@ -2223,6 +2415,33 @@ smartApiRouter.post("/quotes", async (req, res) => {
   if (!parsed.success) {
     res.status(400).json({ error: "Provide between 1 and 50 valid symbols." });
     return;
+  }
+  const session = getMarketSessionSnapshot();
+  const reqUpper = Array.from(new Set(parsed.data.symbols.map((s) => s.toUpperCase())));
+  let cachedBucket = closingSmartQuotesCache.get(user.uid);
+  if (!cachedBucket || cachedBucket.sessionDate !== session.lastTradingDateIso) {
+    cachedBucket = { sessionDate: session.lastTradingDateIso, quotes: {}, updatedAt: "" };
+  }
+  let symbolsToFetch = reqUpper;
+  const cachedHits = {};
+  if (!session.isMarketHours) {
+    symbolsToFetch = [];
+    for (const sym of reqUpper) {
+      if (cachedBucket.quotes[sym]) {
+        cachedHits[sym] = cachedBucket.quotes[sym];
+      } else {
+        symbolsToFetch.push(sym);
+      }
+    }
+    if (symbolsToFetch.length === 0) {
+      res.json({
+        quotes: cachedHits,
+        updatedAt: cachedBucket.updatedAt || (/* @__PURE__ */ new Date()).toISOString(),
+        source: "angelone-smartapi",
+        marketSession: buildMarketSessionResponseMeta(session, true)
+      });
+      return;
+    }
   }
   const { entry } = await resolveVault(user);
   if (!entry) {
@@ -2233,8 +2452,7 @@ smartApiRouter.post("/quotes", async (req, res) => {
     const tokenMap = await getScripTokenMap(entry.creds.relayUrl);
     const exchangeTokens = {};
     const tokenToReqSymbols = /* @__PURE__ */ new Map();
-    for (const rawSym of parsed.data.symbols) {
-      const upper = rawSym.toUpperCase();
+    for (const upper of symbolsToFetch) {
       const hit = tokenMap.get(upper);
       if (!hit) continue;
       if (!exchangeTokens[hit.exchange]) exchangeTokens[hit.exchange] = [];
@@ -2247,7 +2465,12 @@ smartApiRouter.post("/quotes", async (req, res) => {
       tokenToReqSymbols.set(key, list);
     }
     if (Object.keys(exchangeTokens).length === 0) {
-      res.json({ quotes: {}, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), source: "angelone-smartapi" });
+      res.json({
+        quotes: cachedHits,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        source: "angelone-smartapi",
+        marketSession: buildMarketSessionResponseMeta(session, !session.isMarketHours)
+      });
       return;
     }
     const result = await fetchAngelQuotesWithRetry(user, entry, exchangeTokens);
@@ -2258,19 +2481,28 @@ smartApiRouter.post("/quotes", async (req, res) => {
       });
       return;
     }
-    const quotes = {};
+    const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    const quotes = { ...cachedHits };
     for (const raw of result.fetched) {
       const norm = normalizeSmartApiQuote(raw);
       if (!norm) continue;
       const reqSymbols = tokenToReqSymbols.get(`${norm.exchange}:${norm.symbolToken}`) ?? [];
       for (const sym of reqSymbols) {
         quotes[sym] = norm;
+        if (!session.isMarketHours) {
+          cachedBucket.quotes[sym] = norm;
+        }
       }
+    }
+    if (!session.isMarketHours) {
+      cachedBucket.updatedAt = updatedAt;
+      closingSmartQuotesCache.set(user.uid, cachedBucket);
     }
     res.json({
       quotes,
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      source: "angelone-smartapi"
+      updatedAt,
+      source: "angelone-smartapi",
+      marketSession: buildMarketSessionResponseMeta(session, !session.isMarketHours)
     });
   } catch (err) {
     res.status(502).json({
@@ -4426,6 +4658,32 @@ var indicesInFlight2 = null;
 var quoteCache = /* @__PURE__ */ new Map();
 var historyCache = /* @__PURE__ */ new Map();
 var INDICES_CACHE_FILE = path3.join(getWritableCacheDir("market"), "indices.json");
+var CLOSING_QUOTES_FILE = path3.join(getWritableCacheDir("market"), "closing-quotes.json");
+var closingQuotesStore = null;
+var closingQuotesLoaded = false;
+function loadClosingQuotesStore() {
+  if (closingQuotesLoaded) return closingQuotesStore;
+  closingQuotesLoaded = true;
+  try {
+    const readable = resolveReadableCacheFile("market", "closing-quotes.json");
+    if (!fs3.existsSync(readable)) return null;
+    const raw = JSON.parse(fs3.readFileSync(readable, "utf8"));
+    if (raw && typeof raw.sessionDate === "string" && raw.quotes && typeof raw.quotes === "object") {
+      closingQuotesStore = { sessionDate: raw.sessionDate, quotes: raw.quotes };
+      return closingQuotesStore;
+    }
+  } catch {
+  }
+  return null;
+}
+function saveClosingQuotesStore(store) {
+  closingQuotesStore = store;
+  try {
+    fs3.mkdirSync(path3.dirname(CLOSING_QUOTES_FILE), { recursive: true });
+    fs3.writeFileSync(CLOSING_QUOTES_FILE, JSON.stringify(store), "utf8");
+  } catch {
+  }
+}
 function readIndicesDisk() {
   try {
     const readable = resolveReadableCacheFile("market", "indices.json");
@@ -4540,7 +4798,16 @@ async function getNiftyFuturesFromFo() {
   }
 }
 async function getUnifiedMarketIndicesPayload() {
-  if (indicesCache2 && Date.now() < indicesCache2.expiresAt) {
+  const session = getMarketSessionSnapshot();
+  if (!session.isMarketHours) {
+    const existing = indicesCache2?.value ?? readIndicesDisk();
+    if (existing && existing.indices.length > 0) {
+      if (isSnapshotPostCloseSynced(existing.fetchedAt, session.lastTradingDateIso)) {
+        indicesCache2 = { value: existing, expiresAt: Date.now() + 6e4 };
+        return existing;
+      }
+    }
+  } else if (indicesCache2 && Date.now() < indicesCache2.expiresAt) {
     return indicesCache2.value;
   }
   if (indicesInFlight2) return indicesInFlight2;
@@ -4675,16 +4942,28 @@ var batchMarketQuotesSchema = z2.object({
   symbols: z2.array(z2.string().trim().min(1).max(24)).min(1).max(30)
 });
 var marketRouter = express2.Router();
+marketRouter.get("/session", (_req, res) => {
+  const session = getMarketSessionSnapshot();
+  const existingIdx = indicesCache2?.value ?? readIndicesDisk();
+  const closingSyncDone = !session.isMarketHours && Boolean(existingIdx && isSnapshotPostCloseSynced(existingIdx.fetchedAt, session.lastTradingDateIso));
+  res.json({
+    session: buildMarketSessionResponseMeta(session, closingSyncDone),
+    serverTime: (/* @__PURE__ */ new Date()).toISOString()
+  });
+});
 marketRouter.get("/indices", async (_req, res) => {
   try {
+    const session = getMarketSessionSnapshot();
     const data = await getUnifiedMarketIndicesPayload();
     if (data.indices.length === 0) {
       res.status(503).json({ error: "Market index feeds are temporarily unavailable." });
       return;
     }
+    const closingSyncDone = !session.isMarketHours && isSnapshotPostCloseSynced(data.fetchedAt, session.lastTradingDateIso);
     res.json({
       ...data,
-      source: "market-feed"
+      source: "market-feed",
+      marketSession: buildMarketSessionResponseMeta(session, closingSyncDone)
     });
   } catch {
     res.status(502).json({ error: "Unable to reach market index endpoints." });
@@ -4697,12 +4976,62 @@ marketRouter.post("/quotes", async (req, res) => {
     return;
   }
   try {
+    const session = getMarketSessionSnapshot();
     const unique = Array.from(
       new Set(
         parsedBody.data.symbols.map((s) => s.trim().toUpperCase()).filter((s) => SAFE_SYMBOL_RE2.test(s))
       )
     );
     const quotes = {};
+    if (!session.isMarketHours) {
+      const loaded = loadClosingQuotesStore();
+      const store = loaded && loaded.sessionDate === session.lastTradingDateIso ? loaded : { sessionDate: session.lastTradingDateIso, quotes: {} };
+      const toFetch = [];
+      for (const sym of unique) {
+        const alias = resolveQuerySymbol(sym);
+        const hit = store.quotes[sym] ?? store.quotes[alias];
+        if (hit && isSnapshotPostCloseSynced(hit.fetchedAt, session.lastTradingDateIso)) {
+          quotes[sym] = hit.quote;
+          if (alias !== sym) quotes[alias] = hit.quote;
+        } else {
+          toFetch.push(sym);
+        }
+      }
+      if (toFetch.length > 0) {
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        let updated = false;
+        for (let i = 0; i < toFetch.length; i += 6) {
+          const wave = toFetch.slice(i, i + 6);
+          const hits = await Promise.all(
+            wave.map(async (sym) => {
+              const quote = await fetchBestMarketQuoteForSymbol(sym);
+              return [sym, quote];
+            })
+          );
+          for (const [sym, quote] of hits) {
+            if (!quote) continue;
+            quotes[sym] = quote;
+            store.quotes[sym] = { quote, fetchedAt: nowIso };
+            const alias = resolveQuerySymbol(sym);
+            if (alias !== sym) {
+              quotes[alias] = quote;
+              store.quotes[alias] = { quote, fetchedAt: nowIso };
+            }
+            updated = true;
+          }
+        }
+        if (updated) {
+          saveClosingQuotesStore(store);
+        }
+      }
+      res.json({
+        quotes,
+        fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        source: "market-feed",
+        marketSession: buildMarketSessionResponseMeta(session, true)
+      });
+      return;
+    }
     for (let i = 0; i < unique.length; i += 6) {
       const wave = unique.slice(i, i + 6);
       const hits = await Promise.all(
@@ -4723,7 +5052,8 @@ marketRouter.post("/quotes", async (req, res) => {
     res.json({
       quotes,
       fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      source: "market-feed"
+      source: "market-feed",
+      marketSession: buildMarketSessionResponseMeta(session, false)
     });
   } catch {
     res.status(502).json({ error: "Unable to load real market quotes right now." });
@@ -4990,6 +5320,7 @@ optionsRouter.get("/symbols", async (req, res) => {
     res.status(502).json({ error: message });
   }
 });
+var closingOptionChainCache = /* @__PURE__ */ new Map();
 optionsRouter.get("/chain", async (req, res) => {
   try {
     const rawSym = typeof req.query.symbol === "string" ? req.query.symbol.trim().toUpperCase() : "NIFTY";
@@ -4999,7 +5330,19 @@ optionsRouter.get("/chain", async (req, res) => {
       res.status(400).json({ error: "Provide a valid NSE F&O stock or index symbol." });
       return;
     }
-    const cache = await getFoCache(force);
+    const session = getMarketSessionSnapshot();
+    const closedCacheKey = `${rawSym}:${expiry ?? "default"}`;
+    if (!session.isMarketHours) {
+      const hit = closingOptionChainCache.get(closedCacheKey);
+      if (hit && hit.sessionDate === session.lastTradingDateIso) {
+        res.json({
+          ...hit.payload,
+          marketSession: buildMarketSessionResponseMeta(session, true)
+        });
+        return;
+      }
+    }
+    const cache = await getFoCache(force && session.isMarketHours);
     if (!cache) {
       res.status(503).json({ error: "NSE F&O archive is temporarily unavailable." });
       return;
@@ -5037,10 +5380,20 @@ optionsRouter.get("/chain", async (req, res) => {
       });
       return;
     }
-    res.json({
+    const payload = {
       ...snapshot,
       requestedSymbol: rawSym,
       isFoEligible: true
+    };
+    if (!session.isMarketHours) {
+      closingOptionChainCache.set(closedCacheKey, {
+        sessionDate: session.lastTradingDateIso,
+        payload
+      });
+    }
+    res.json({
+      ...payload,
+      marketSession: buildMarketSessionResponseMeta(session, !session.isMarketHours)
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unable to load option chain data.";
@@ -7657,35 +8010,24 @@ var BMP_IST_SCHEDULE = [
   { timeIst: "09:15", label: "Opening Live Revalidation", description: "Validate opening prices, circuit locks, volume spikes & remaining target room.", phase: "INTRADAY", requiresScheduler: true }
 ];
 function getIstClockSnapshot(now = /* @__PURE__ */ new Date()) {
+  const session = getMarketSessionSnapshot(now);
   const istMs = now.getTime() + 5.5 * 60 * 60 * 1e3;
   const ist = new Date(istMs);
-  const hh = String(ist.getUTCHours()).padStart(2, "0");
-  const mm = String(ist.getUTCMinutes()).padStart(2, "0");
-  const ss = String(ist.getUTCSeconds()).padStart(2, "0");
-  const istTime = `${hh}:${mm}:${ss} IST`;
-  const istDateIso = ist.toISOString().slice(0, 10);
-  const day = ist.getUTCDay();
   const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
-  let marketStatus;
-  if (day === 0 || day === 6) marketStatus = "WEEKEND_CLOSED";
-  else if (minutes >= 9 * 60 + 15 && minutes < 15 * 60 + 30) marketStatus = "MARKET_OPEN";
-  else if (minutes >= 9 * 60 && minutes < 9 * 60 + 15) marketStatus = "PRE_OPEN";
-  else if (minutes < 9 * 60) marketStatus = "PRE_MARKET";
-  else marketStatus = "POST_MARKET";
+  const marketStatus = session.status === "HOLIDAY_CLOSED" ? "WEEKEND_CLOSED" : session.status;
   const slotMinutes = (t) => {
     const [h, m] = t.split(":").map(Number);
     return h * 60 + m;
   };
   const sortedSlots = [...BMP_IST_SCHEDULE].sort((a, b) => slotMinutes(a.timeIst) - slotMinutes(b.timeIst));
   const nextSlot = sortedSlots.find((s) => slotMinutes(s.timeIst) > minutes) ?? sortedSlots[0];
-  const target = new Date(istMs);
-  if (marketStatus === "POST_MARKET" || marketStatus === "WEEKEND_CLOSED") {
-    do {
-      target.setUTCDate(target.getUTCDate() + 1);
-    } while (target.getUTCDay() === 0 || target.getUTCDay() === 6);
-  }
-  const targetSession = target.toISOString().slice(0, 10);
-  return { istTime, istDateIso, marketStatus, nextSlot, targetSession };
+  return {
+    istTime: session.istTime,
+    istDateIso: session.istDateIso,
+    marketStatus,
+    nextSlot,
+    targetSession: session.nextOpenDateIso
+  };
 }
 function classifyMissedOpportunity(input) {
   if (input.hasDataError) {

@@ -1,4 +1,8 @@
 import express, { type Request, type Response } from 'express';
+import {
+  buildMarketSessionResponseMeta,
+  getMarketSessionSnapshot,
+} from '../../src/lib/marketHours.ts';
 import { unzipSync } from 'fflate';
 import { getRecentIstTradingDates } from '../../src/lib/screenerEngine.ts';
 import { resolveQuerySymbol } from '../../src/lib/quoteResolver.ts';
@@ -168,6 +172,11 @@ optionsRouter.get('/symbols', async (req: Request, res: Response) => {
   }
 });
 
+const closingOptionChainCache = new Map<
+  string,
+  { sessionDate: string; payload: Record<string, unknown> }
+>();
+
 optionsRouter.get('/chain', async (req: Request, res: Response) => {
   try {
     const rawSym = typeof req.query.symbol === 'string' ? req.query.symbol.trim().toUpperCase() : 'NIFTY';
@@ -182,7 +191,20 @@ optionsRouter.get('/chain', async (req: Request, res: Response) => {
       return;
     }
 
-    const cache = await getFoCache(force);
+    const session = getMarketSessionSnapshot();
+    const closedCacheKey = `${rawSym}:${expiry ?? 'default'}`;
+    if (!session.isMarketHours) {
+      const hit = closingOptionChainCache.get(closedCacheKey);
+      if (hit && hit.sessionDate === session.lastTradingDateIso) {
+        res.json({
+          ...hit.payload,
+          marketSession: buildMarketSessionResponseMeta(session, true),
+        });
+        return;
+      }
+    }
+
+    const cache = await getFoCache(force && session.isMarketHours);
     if (!cache) {
       res.status(503).json({ error: 'NSE F&O archive is temporarily unavailable.' });
       return;
@@ -244,10 +266,20 @@ optionsRouter.get('/chain', async (req: Request, res: Response) => {
       return;
     }
 
-    res.json({
+    const payload = {
       ...snapshot,
       requestedSymbol: rawSym,
       isFoEligible: true,
+    };
+    if (!session.isMarketHours) {
+      closingOptionChainCache.set(closedCacheKey, {
+        sessionDate: session.lastTradingDateIso,
+        payload,
+      });
+    }
+    res.json({
+      ...payload,
+      marketSession: buildMarketSessionResponseMeta(session, !session.isMarketHours),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unable to load option chain data.';

@@ -20,6 +20,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { useMarketSession } from '../hooks/useMarketSession';
 import {
   applyLiveOverlayToSnapshot,
   formatExpiryShort,
@@ -105,6 +106,7 @@ export function OptionChainView({
   onAskAboutStock,
 }: OptionChainViewProps) {
   const { user } = useAuth();
+  const { session: marketSession } = useMarketSession();
   const [symbol, setSymbol] = useState<string>(
     initialSymbol && initialSymbol.trim() ? initialSymbol.trim().toUpperCase() : 'NIFTY'
   );
@@ -270,9 +272,9 @@ export function OptionChainView({
     void loadChain(symbol, expiry, false, false);
   }, [symbol, expiry, loadChain]);
 
-  // Auto-refresh option chain & spot every 5 seconds while open and tab visible
+  // Auto-refresh option chain & spot every 5s strictly during market hours (09:00–15:30 IST)
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || !marketSession.isMarketHours) return;
     let active = true;
     let inFlight = false;
     const tick = () => {
@@ -289,7 +291,7 @@ export function OptionChainView({
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [autoRefresh, symbol, expiry, loadChain]);
+  }, [autoRefresh, marketSession.isMarketHours, symbol, expiry, loadChain]);
 
   const handleSelectSymbol = (nextSym: string) => {
     const clean = nextSym.trim().toUpperCase();

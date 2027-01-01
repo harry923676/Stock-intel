@@ -27,6 +27,8 @@ import {
 import { AssistantView } from './components/AssistantView';
 import { AuthButton } from './components/AuthButton';
 import { BrandLogo } from './components/BrandLogo';
+import { useMarketSession } from './hooks/useMarketSession';
+import type { MarketSessionResponseMeta } from './lib/marketHours';
 import { CalendarView } from './components/CalendarView';
 import { DashboardView } from './components/DashboardView';
 import { MarketTicker } from './components/MarketTicker';
@@ -173,6 +175,13 @@ export default function App() {
   const recordedHistoryIdsRef = useRef<Set<string>>(new Set());
   const cloudHistoryMapRef = useRef<Map<string, CloudCatalystHistoryMeta>>(new Map());
   const catalystHistoryRef = useRef<CatalystHistoryRecord[]>([]);
+  const {
+    session: marketSession,
+    canRefreshChannel,
+    isClosingSynced,
+    markClosingSyncDone,
+    syncClosingStateFromMeta,
+  } = useMarketSession();
   catalystHistoryRef.current = catalystHistory;
   const verifyInflightRef = useRef<boolean>(false);
   const autoVerifiedPassRef = useRef<Set<string>>(new Set());
@@ -278,14 +287,22 @@ export default function App() {
     try {
       const resp = await fetch('/api/market/indices');
       if (!resp.ok) return;
-      const data = await tryReadJsonSafe<{ indices?: MarketIndex[] }>(resp);
+      const data = await tryReadJsonSafe<{
+        indices?: MarketIndex[];
+        marketSession?: MarketSessionResponseMeta;
+      }>(resp);
       if (data?.indices && data.indices.length > 0) {
         setMarketIndices(data.indices);
+      }
+      if (data?.marketSession) {
+        syncClosingStateFromMeta('indices', data.marketSession);
+      } else if (!marketSession.isMarketHours) {
+        markClosingSyncDone('indices', marketSession.lastTradingDateIso);
       }
     } catch {
       // Retain prior real indices on transient network blip
     }
-  }, []);
+  }, [marketSession.isMarketHours, marketSession.lastTradingDateIso, markClosingSyncDone, syncClosingStateFromMeta]);
 
   const fetchMarketBreadth = useCallback(async () => {
     try {
@@ -312,22 +329,31 @@ export default function App() {
         return;
       }
       if (!resp.ok) return;
-      const data = await tryReadJsonSafe<{ indices?: MarketIndex[] }>(resp);
+      const data = await tryReadJsonSafe<{
+        indices?: MarketIndex[];
+        marketSession?: MarketSessionResponseMeta;
+      }>(resp);
       if (data?.indices && data.indices.length > 0) {
         setLiveIndices(data.indices);
+      }
+      if (data?.marketSession) {
+        syncClosingStateFromMeta('live-indices', data.marketSession);
+      } else if (!marketSession.isMarketHours) {
+        markClosingSyncDone('live-indices', marketSession.lastTradingDateIso);
       }
     } catch {
       // Retain last indices on transient network blip
     }
-  }, [user, refreshSmartApiStatus]);
+  }, [user, refreshSmartApiStatus, marketSession.isMarketHours, marketSession.lastTradingDateIso, markClosingSyncDone, syncClosingStateFromMeta]);
 
   useEffect(() => {
     if (!authReady) return;
     void refreshSmartApiStatus();
   }, [authReady, refreshSmartApiStatus]);
 
-  // Real NSE + Global market indices every 5s when visible (10s server cache fallback)
+  // Market indices: poll every 5s strictly during 09:00–15:30 IST (trading days); 1x closing sync after close
   useEffect(() => {
+    if (!canRefreshChannel('indices')) return;
     let active = true;
     let inFlight = false;
     const run = async () => {
@@ -340,6 +366,11 @@ export default function App() {
       }
     };
     void run();
+    if (!marketSession.isMarketHours) {
+      return () => {
+        active = false;
+      };
+    }
     const tick = () => {
       if (document.visibilityState === 'visible') {
         void run();
@@ -352,7 +383,7 @@ export default function App() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [fetchMarketIndices]);
+  }, [fetchMarketIndices, marketSession.isMarketHours, marketSession.lastTradingDateIso, canRefreshChannel]);
 
   // Official NSE/BSE market breadth from universe cache
   useEffect(() => {
@@ -367,6 +398,7 @@ export default function App() {
 
   useEffect(() => {
     if (!user || !smartApiStatus?.connected) return;
+    if (!canRefreshChannel('live-indices')) return;
     let active = true;
     let inFlight = false;
     const run = async () => {
@@ -379,6 +411,11 @@ export default function App() {
       }
     };
     void run();
+    if (!marketSession.isMarketHours) {
+      return () => {
+        active = false;
+      };
+    }
     const tick = () => {
       if (document.visibilityState === 'visible') {
         void run();
@@ -391,7 +428,7 @@ export default function App() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [user, smartApiStatus?.connected, fetchLiveIndices]);
+  }, [user, smartApiStatus?.connected, fetchLiveIndices, marketSession.isMarketHours, marketSession.lastTradingDateIso, canRefreshChannel]);
 
   // Sync Tailwind v4 .dark class on <html> and theme-color meta
   useEffect(() => {
@@ -847,21 +884,28 @@ export default function App() {
           if (!resp.ok) return;
           const json = await tryReadJsonSafe<{
             quotes?: Record<string, LiveSmartApiQuoteInput>;
+            marketSession?: MarketSessionResponseMeta;
           }>(resp);
           if (json?.quotes) {
             for (const [key, val] of Object.entries(json.quotes)) {
               merged[key.toUpperCase()] = val;
             }
           }
+          if (json?.marketSession) {
+            syncClosingStateFromMeta('market-quotes', json.marketSession);
+          }
         })
       );
       if (Object.keys(merged).length > 0) {
         setMarketStockQuotes((prev) => ({ ...prev, ...merged }));
       }
+      if (!marketSession.isMarketHours) {
+        markClosingSyncDone('market-quotes', marketSession.lastTradingDateIso);
+      }
     } catch {
       // Retain prior real delayed quotes on transient network error
     }
-  }, [allTrackedSymbolsKey]);
+  }, [allTrackedSymbolsKey, marketSession.isMarketHours, marketSession.lastTradingDateIso, markClosingSyncDone, syncClosingStateFromMeta]);
 
   const fetchLiveStockQuotes = useCallback(async () => {
     if (!user || !smartApiStatus?.connected) return;
@@ -884,33 +928,56 @@ export default function App() {
           if (!resp.ok) return;
           const json = await tryReadJsonSafe<{
             quotes?: Record<string, LiveSmartApiQuoteInput>;
+            marketSession?: MarketSessionResponseMeta;
           }>(resp);
           if (json?.quotes) {
             for (const [key, val] of Object.entries(json.quotes)) {
               merged[key.toUpperCase()] = val;
             }
           }
+          if (json?.marketSession) {
+            syncClosingStateFromMeta('live-quotes', json.marketSession);
+          }
         })
       );
       if (Object.keys(merged).length > 0) {
         setLiveStockQuotes((prev) => ({ ...prev, ...merged }));
       }
+      if (!marketSession.isMarketHours) {
+        markClosingSyncDone('live-quotes', marketSession.lastTradingDateIso);
+      }
     } catch {
       // Retain last live ticks on transient failure
     }
-  }, [user, smartApiStatus?.connected, allTrackedSymbolsKey]);
+  }, [user, smartApiStatus?.connected, allTrackedSymbolsKey, marketSession.isMarketHours, marketSession.lastTradingDateIso, markClosingSyncDone, syncClosingStateFromMeta]);
 
   const refreshAllQuotes = useCallback(async () => {
+    if (
+      !marketSession.isMarketHours &&
+      isClosingSynced('indices') &&
+      isClosingSynced('market-quotes')
+    ) {
+      setSyncNotice(
+        `${marketSession.statusLabel} · Closing CMP locked for ${marketSession.lastTradingDateIso}. Next open ${marketSession.nextOpenLabel}.`
+      );
+      return;
+    }
     await Promise.all([
       fetchEodQuotes(),
-      fetchMarketStockQuotes(),
-      fetchMarketIndices(),
+      canRefreshChannel('market-quotes') ? fetchMarketStockQuotes() : Promise.resolve(),
+      canRefreshChannel('indices') ? fetchMarketIndices() : Promise.resolve(),
       fetchMarketBreadth(),
       user && smartApiStatus?.connected
-        ? Promise.all([fetchLiveStockQuotes(), fetchLiveIndices()])
+        ? Promise.all([
+            canRefreshChannel('live-quotes') ? fetchLiveStockQuotes() : Promise.resolve(),
+            canRefreshChannel('live-indices') ? fetchLiveIndices() : Promise.resolve(),
+          ])
         : Promise.resolve(),
     ]);
   }, [
+    marketSession,
+    isClosingSynced,
+    canRefreshChannel,
     fetchEodQuotes,
     fetchMarketStockQuotes,
     fetchMarketIndices,
@@ -925,8 +992,9 @@ export default function App() {
     void fetchEodQuotes();
   }, [fetchEodQuotes]);
 
-  // Auto-refresh real market stock quotes every 5s when visible (10s server cache fallback)
+  // Market stock quotes: poll every 5s strictly during 09:00–15:30 IST (trading days); 1x closing sync after close
   useEffect(() => {
+    if (!canRefreshChannel('market-quotes')) return;
     let active = true;
     let inFlight = false;
     const run = async () => {
@@ -939,6 +1007,11 @@ export default function App() {
       }
     };
     void run();
+    if (!marketSession.isMarketHours) {
+      return () => {
+        active = false;
+      };
+    }
     const tick = () => {
       if (document.visibilityState === 'visible') {
         void run();
@@ -951,13 +1024,14 @@ export default function App() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [fetchMarketStockQuotes]);
+  }, [fetchMarketStockQuotes, marketSession.isMarketHours, marketSession.lastTradingDateIso, canRefreshChannel]);
 
   useEffect(() => {
     if (!user || !smartApiStatus?.connected) {
       setLiveStockQuotes({});
       return;
     }
+    if (!canRefreshChannel('live-quotes')) return;
     let active = true;
     let inFlight = false;
     const run = async () => {
@@ -970,6 +1044,11 @@ export default function App() {
       }
     };
     void run();
+    if (!marketSession.isMarketHours) {
+      return () => {
+        active = false;
+      };
+    }
     const tick = () => {
       if (document.visibilityState === 'visible') {
         void run();
@@ -982,7 +1061,7 @@ export default function App() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [user, smartApiStatus?.connected, fetchLiveStockQuotes]);
+  }, [user, smartApiStatus?.connected, fetchLiveStockQuotes, marketSession.isMarketHours, marketSession.lastTradingDateIso, canRefreshChannel]);
 
   const displayedIndices = useMemo<MarketIndex[]>(() => {
     const base = marketIndices && marketIndices.length > 0 ? marketIndices : DEMO_INDICES;
@@ -1530,24 +1609,22 @@ export default function App() {
           <p className="font-semibold flex items-center gap-2 text-[var(--e6-ink)]">
             <span
               className={
-                smartApiStatus?.connected || displayedIndices.some((i) => i.status === 'NSE Live')
-                  ? 'e6-led-sage'
+                marketSession.isMarketHours
+                  ? smartApiStatus?.connected || displayedIndices.some((i) => i.status === 'NSE Live')
+                    ? 'e6-led-sage'
+                    : 'e6-led'
                   : 'e6-led'
               }
               aria-hidden="true"
             />
-            <span className="truncate">
-              {smartApiStatus?.connected
-                ? 'Angel One Live Feed'
-                : displayedIndices.some((i) => i.status === 'NSE Live')
-                ? 'NSE Live + Exchange EOD'
-                : 'Real Market + EOD'}
-            </span>
+            <span className="truncate">{marketSession.statusLabel}</span>
           </p>
           <p className="leading-relaxed">
-            {smartApiStatus?.connected
-              ? '5s broker ticks + exchange archives. AI uses web grounding.'
-              : '5s refresh (10s NSE cache) + Bhavcopy close. AI uses web grounding.'}
+            {marketSession.isMarketHours
+              ? smartApiStatus?.connected
+                ? '5s broker ticks (09:00–15:30 IST). Closing sync locks after 15:30.'
+                : '5s market refresh (09:00–15:30 IST) + official Bhavcopy archive.'
+              : `CMP locked at ${marketSession.lastTradingDateIso} close · Next open ${marketSession.nextOpenLabel}.`}
           </p>
         </div>
       </div>
@@ -1660,6 +1737,7 @@ export default function App() {
           <MarketTicker
             indices={displayedIndices}
             isLive={Boolean(liveIndices && liveIndices.length > 0)}
+            marketSession={marketSession}
             onConnectBroker={() => handleNavigateView('settings')}
           />
         </div>

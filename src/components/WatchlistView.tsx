@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useMarketSession } from '../hooks/useMarketSession';
 import type { SavedListedStockRecord, SavedStockInput } from '../lib/cloudStore';
 import {
   formatQuoteBadge,
@@ -69,6 +70,7 @@ export function WatchlistView({
   onAskAboutStock,
 }: WatchlistViewProps) {
   const { user, signingIn, signInWithGoogle } = useAuth();
+  const { session: marketSession, canRefreshChannel, markClosingSyncDone } = useMarketSession();
   const [activeId, setActiveId] = useState(watchlists[0]?.id ?? '');
   const [newListName, setNewListName] = useState('');
   const [addSymbol, setAddSymbol] = useState('');
@@ -128,13 +130,14 @@ export function WatchlistView({
     };
   }, [allSymbolsKey, resolvedQuotes]);
 
-  // Fetch live Angel One quotes every 30s only when parent does not supply resolvedQuotes.
+  // Fetch live Angel One quotes strictly during 09:00–15:30 IST (1x closing sync after close).
   useEffect(() => {
     if (resolvedQuotes) return;
     if (!smartApiConnected || !user) {
       setLiveQuotes({});
       return;
     }
+    if (!canRefreshChannel('watchlist-live')) return;
     const syms = allSymbolsKey ? allSymbolsKey.split(',').filter(Boolean).slice(0, 50) : [];
     if (syms.length === 0) return;
 
@@ -160,6 +163,9 @@ export function WatchlistView({
         if (active && json?.quotes) {
           setLiveQuotes(json.quotes);
         }
+        if (active && !marketSession.isMarketHours) {
+          markClosingSyncDone('watchlist-live', marketSession.lastTradingDateIso);
+        }
       } catch {
         // Keep last quotes on transient failure
       } finally {
@@ -168,6 +174,11 @@ export function WatchlistView({
     };
 
     void pullLive();
+    if (!marketSession.isMarketHours) {
+      return () => {
+        active = false;
+      };
+    }
     const tick = () => {
       if (document.visibilityState === 'visible') {
         void pullLive();
@@ -180,7 +191,7 @@ export function WatchlistView({
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [smartApiConnected, user, allSymbolsKey, resolvedQuotes]);
+  }, [smartApiConnected, user, allSymbolsKey, resolvedQuotes, marketSession.isMarketHours, marketSession.lastTradingDateIso, canRefreshChannel, markClosingSyncDone]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();

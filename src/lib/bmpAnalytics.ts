@@ -14,6 +14,7 @@ import {
   calcIntradayUpsidePct,
   calcOpeningGapPct,
 } from './bmpCore.ts';
+import { getMarketSessionSnapshot } from './marketHours.ts';
 
 // ---------------------------------------------------------------------------
 // 1. Pre-Market IST Schedule (Section 18)
@@ -40,22 +41,13 @@ export function getIstClockSnapshot(now = new Date()): {
   nextSlot: BmpScheduleSlot;
   targetSession: string;
 } {
+  const session = getMarketSessionSnapshot(now);
   const istMs = now.getTime() + 5.5 * 60 * 60 * 1000;
   const ist = new Date(istMs);
-  const hh = String(ist.getUTCHours()).padStart(2, '0');
-  const mm = String(ist.getUTCMinutes()).padStart(2, '0');
-  const ss = String(ist.getUTCSeconds()).padStart(2, '0');
-  const istTime = `${hh}:${mm}:${ss} IST`;
-  const istDateIso = ist.toISOString().slice(0, 10);
-  const day = ist.getUTCDay();
   const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
 
-  let marketStatus: 'PRE_MARKET' | 'PRE_OPEN' | 'MARKET_OPEN' | 'POST_MARKET' | 'WEEKEND_CLOSED';
-  if (day === 0 || day === 6) marketStatus = 'WEEKEND_CLOSED';
-  else if (minutes >= 9 * 60 + 15 && minutes < 15 * 60 + 30) marketStatus = 'MARKET_OPEN';
-  else if (minutes >= 9 * 60 && minutes < 9 * 60 + 15) marketStatus = 'PRE_OPEN';
-  else if (minutes < 9 * 60) marketStatus = 'PRE_MARKET';
-  else marketStatus = 'POST_MARKET';
+  const marketStatus: 'PRE_MARKET' | 'PRE_OPEN' | 'MARKET_OPEN' | 'POST_MARKET' | 'WEEKEND_CLOSED' =
+    session.status === 'HOLIDAY_CLOSED' ? 'WEEKEND_CLOSED' : session.status;
 
   const slotMinutes = (t: string) => {
     const [h, m] = t.split(':').map(Number);
@@ -64,16 +56,13 @@ export function getIstClockSnapshot(now = new Date()): {
   const sortedSlots = [...BMP_IST_SCHEDULE].sort((a, b) => slotMinutes(a.timeIst) - slotMinutes(b.timeIst));
   const nextSlot = sortedSlots.find((s) => slotMinutes(s.timeIst) > minutes) ?? sortedSlots[0];
 
-  // Next trading session ISO date
-  const target = new Date(istMs);
-  if (marketStatus === 'POST_MARKET' || marketStatus === 'WEEKEND_CLOSED') {
-    do {
-      target.setUTCDate(target.getUTCDate() + 1);
-    } while (target.getUTCDay() === 0 || target.getUTCDay() === 6);
-  }
-  const targetSession = target.toISOString().slice(0, 10);
-
-  return { istTime, istDateIso, marketStatus, nextSlot, targetSession };
+  return {
+    istTime: session.istTime,
+    istDateIso: session.istDateIso,
+    marketStatus,
+    nextSlot,
+    targetSession: session.nextOpenDateIso,
+  };
 }
 
 // ---------------------------------------------------------------------------

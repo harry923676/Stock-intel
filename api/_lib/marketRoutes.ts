@@ -16,6 +16,11 @@ import {
   type YahooChartRawPayload,
 } from '../../src/lib/marketFeedEngine.ts';
 import { resolveQuerySymbol, type LiveSmartApiQuoteInput } from '../../src/lib/quoteResolver.ts';
+import {
+  buildMarketSessionResponseMeta,
+  getMarketSessionSnapshot,
+  isSnapshotPostCloseSynced,
+} from '../../src/lib/marketHours.ts';
 import { getRecentIstTradingDates } from '../../src/lib/screenerEngine.ts';
 import { getFoCache } from './optionsRoutes.ts';
 import {
@@ -66,6 +71,42 @@ const quoteCache = new Map<string, CachedEntry<ParsedYahooQuote>>();
 const historyCache = new Map<string, CachedEntry<StockHistoryData>>();
 
 const INDICES_CACHE_FILE = path.join(getWritableCacheDir('market'), 'indices.json');
+const CLOSING_QUOTES_FILE = path.join(getWritableCacheDir('market'), 'closing-quotes.json');
+
+interface ClosingQuotesStore {
+  sessionDate: string;
+  quotes: Record<string, { quote: LiveSmartApiQuoteInput; fetchedAt: string }>;
+}
+
+let closingQuotesStore: ClosingQuotesStore | null = null;
+let closingQuotesLoaded = false;
+
+function loadClosingQuotesStore(): ClosingQuotesStore | null {
+  if (closingQuotesLoaded) return closingQuotesStore;
+  closingQuotesLoaded = true;
+  try {
+    const readable = resolveReadableCacheFile('market', 'closing-quotes.json');
+    if (!fs.existsSync(readable)) return null;
+    const raw = JSON.parse(fs.readFileSync(readable, 'utf8')) as Partial<ClosingQuotesStore>;
+    if (raw && typeof raw.sessionDate === 'string' && raw.quotes && typeof raw.quotes === 'object') {
+      closingQuotesStore = { sessionDate: raw.sessionDate, quotes: raw.quotes };
+      return closingQuotesStore;
+    }
+  } catch {
+    // Ignore corrupt closing quote cache
+  }
+  return null;
+}
+
+function saveClosingQuotesStore(store: ClosingQuotesStore): void {
+  closingQuotesStore = store;
+  try {
+    fs.mkdirSync(path.dirname(CLOSING_QUOTES_FILE), { recursive: true });
+    fs.writeFileSync(CLOSING_QUOTES_FILE, JSON.stringify(store), 'utf8');
+  } catch {
+    // Non-fatal
+  }
+}
 
 function readIndicesDisk(): { indices: MarketIndex[]; nseIndexDate: string | null; fetchedAt: string } | null {
   try {
@@ -207,7 +248,16 @@ export async function getUnifiedMarketIndicesPayload(): Promise<{
   nseIndexDate: string | null;
   fetchedAt: string;
 }> {
-  if (indicesCache && Date.now() < indicesCache.expiresAt) {
+  const session = getMarketSessionSnapshot();
+  if (!session.isMarketHours) {
+    const existing = indicesCache?.value ?? readIndicesDisk();
+    if (existing && existing.indices.length > 0) {
+      if (isSnapshotPostCloseSynced(existing.fetchedAt, session.lastTradingDateIso)) {
+        indicesCache = { value: existing, expiresAt: Date.now() + 60_000 };
+        return existing;
+      }
+    }
+  } else if (indicesCache && Date.now() < indicesCache.expiresAt) {
     return indicesCache.value;
   }
   if (indicesInFlight) return indicesInFlight;
@@ -383,16 +433,33 @@ const batchMarketQuotesSchema = z.object({
 
 export const marketRouter = express.Router();
 
+marketRouter.get('/session', (_req: Request, res: Response) => {
+  const session = getMarketSessionSnapshot();
+  const existingIdx = indicesCache?.value ?? readIndicesDisk();
+  const closingSyncDone =
+    !session.isMarketHours &&
+    Boolean(existingIdx && isSnapshotPostCloseSynced(existingIdx.fetchedAt, session.lastTradingDateIso));
+  res.json({
+    session: buildMarketSessionResponseMeta(session, closingSyncDone),
+    serverTime: new Date().toISOString(),
+  });
+});
+
 marketRouter.get('/indices', async (_req: Request, res: Response) => {
   try {
+    const session = getMarketSessionSnapshot();
     const data = await getUnifiedMarketIndicesPayload();
     if (data.indices.length === 0) {
       res.status(503).json({ error: 'Market index feeds are temporarily unavailable.' });
       return;
     }
+    const closingSyncDone =
+      !session.isMarketHours &&
+      isSnapshotPostCloseSynced(data.fetchedAt, session.lastTradingDateIso);
     res.json({
       ...data,
       source: 'market-feed',
+      marketSession: buildMarketSessionResponseMeta(session, closingSyncDone),
     });
   } catch {
     res.status(502).json({ error: 'Unable to reach market index endpoints.' });
@@ -407,6 +474,7 @@ marketRouter.post('/quotes', async (req: Request, res: Response) => {
   }
 
   try {
+    const session = getMarketSessionSnapshot();
     const unique = Array.from(
       new Set(
         parsedBody.data.symbols
@@ -416,7 +484,63 @@ marketRouter.post('/quotes', async (req: Request, res: Response) => {
     );
     const quotes: Record<string, LiveSmartApiQuoteInput> = {};
 
-    // Run in small bounded concurrency waves of 6 to stay polite & fast
+    if (!session.isMarketHours) {
+      const loaded = loadClosingQuotesStore();
+      const store: ClosingQuotesStore =
+        loaded && loaded.sessionDate === session.lastTradingDateIso
+          ? loaded
+          : { sessionDate: session.lastTradingDateIso, quotes: {} };
+
+      const toFetch: string[] = [];
+      for (const sym of unique) {
+        const alias = resolveQuerySymbol(sym);
+        const hit = store.quotes[sym] ?? store.quotes[alias];
+        if (hit && isSnapshotPostCloseSynced(hit.fetchedAt, session.lastTradingDateIso)) {
+          quotes[sym] = hit.quote;
+          if (alias !== sym) quotes[alias] = hit.quote;
+        } else {
+          toFetch.push(sym);
+        }
+      }
+
+      if (toFetch.length > 0) {
+        const nowIso = new Date().toISOString();
+        let updated = false;
+        for (let i = 0; i < toFetch.length; i += 6) {
+          const wave = toFetch.slice(i, i + 6);
+          const hits = await Promise.all(
+            wave.map(async (sym) => {
+              const quote = await fetchBestMarketQuoteForSymbol(sym);
+              return [sym, quote] as const;
+            })
+          );
+          for (const [sym, quote] of hits) {
+            if (!quote) continue;
+            quotes[sym] = quote;
+            store.quotes[sym] = { quote, fetchedAt: nowIso };
+            const alias = resolveQuerySymbol(sym);
+            if (alias !== sym) {
+              quotes[alias] = quote;
+              store.quotes[alias] = { quote, fetchedAt: nowIso };
+            }
+            updated = true;
+          }
+        }
+        if (updated) {
+          saveClosingQuotesStore(store);
+        }
+      }
+
+      res.json({
+        quotes,
+        fetchedAt: new Date().toISOString(),
+        source: 'market-feed',
+        marketSession: buildMarketSessionResponseMeta(session, true),
+      });
+      return;
+    }
+
+    // Live trading hours (09:00–15:30 IST): fetch fresh quotes with short TTL cache
     for (let i = 0; i < unique.length; i += 6) {
       const wave = unique.slice(i, i + 6);
       const hits = await Promise.all(
@@ -439,6 +563,7 @@ marketRouter.post('/quotes', async (req: Request, res: Response) => {
       quotes,
       fetchedAt: new Date().toISOString(),
       source: 'market-feed',
+      marketSession: buildMarketSessionResponseMeta(session, false),
     });
   } catch {
     res.status(502).json({ error: 'Unable to load real market quotes right now.' });

@@ -17,6 +17,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { useMarketSession } from '../hooks/useMarketSession';
 import type {
   ScreenerExchangeFilter,
   ScreenerResponse,
@@ -195,6 +196,7 @@ export function ScreenerView({
   onSelectFeaturedEvent,
 }: ScreenerViewProps) {
   const { user } = useAuth();
+  const { session: marketSession, canRefreshChannel, markClosingSyncDone } = useMarketSession();
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [activePreset, setActivePreset] = useState('all');
@@ -308,16 +310,20 @@ export function ScreenerView({
       if (json?.quotes) {
         setLiveOverlay((prev) => ({ ...prev, ...json.quotes }));
       }
+      if (!marketSession.isMarketHours) {
+        markClosingSyncDone('screener-live', marketSession.lastTradingDateIso);
+      }
     } catch {
       // Retain EOD prices cleanly on transient error
     }
-  }, [smartApiConnected, user, visibleSymbolsKey]);
+  }, [smartApiConnected, user, visibleSymbolsKey, marketSession.isMarketHours, marketSession.lastTradingDateIso, markClosingSyncDone]);
 
   useEffect(() => {
     if (!smartApiConnected || !user || !visibleSymbolsKey) {
       setLiveOverlay({});
       return;
     }
+    if (!canRefreshChannel('screener-live')) return;
     let active = true;
     let inFlight = false;
     const run = async () => {
@@ -330,6 +336,11 @@ export function ScreenerView({
       }
     };
     void run();
+    if (!marketSession.isMarketHours) {
+      return () => {
+        active = false;
+      };
+    }
     const tick = () => {
       if (document.visibilityState === 'visible') {
         void run();
@@ -342,7 +353,7 @@ export function ScreenerView({
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [smartApiConnected, user, visibleSymbolsKey, fetchVisibleLiveQuotes]);
+  }, [smartApiConnected, user, visibleSymbolsKey, fetchVisibleLiveQuotes, marketSession.isMarketHours, marketSession.lastTradingDateIso, canRefreshChannel]);
 
   const displayItems = useMemo(
     () => (data?.items ? overlayLiveScreenerStocks(data.items, liveOverlay) : []),
