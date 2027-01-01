@@ -2,8 +2,8 @@ import type {
   ImpactDirection,
   NewsIntelligenceEvent,
   VerificationStatus,
-} from '../types/market';
-import { resolveEventSeverityWindow } from './quantEngine';
+} from '../types/market.ts';
+import { resolveEventSeverityWindow } from './quantEngine.ts';
 
 export const CATALYST_ALERT_POLL_MS = 5 * 60 * 1000;
 export const MAX_SEEN_ALERT_KEYS = 200;

@@ -1,16 +1,16 @@
-import type { ScreenerStock } from './screenerEngine';
+import type { ScreenerStock } from './screenerEngine.ts';
 import type {
   ImpactDirection,
   NewsIntelligenceEvent,
   PricedInStatus,
   PriceConfirmationStatus,
-} from '../types/market';
+} from '../types/market.ts';
 import {
   alignExpectedPctBand,
   evaluatePriceTrendAlignment,
   type DirectionAlignmentStatus,
   type TrendDirectionState,
-} from './directionAlignment';
+} from './directionAlignment.ts';
 
 export type QuoteSource = 'live' | 'market' | 'eod' | 'none';
 
