@@ -423,6 +423,21 @@ function pickMoreProgressedRecord(
  * Merges two catalyst history arrays by deterministic `id`, always keeping
  * Evaluated / Target Hit / higher observed-session records over stale Pending rows.
  */
+export function compareCatalystByIssuedAt(
+  a: Pick<CatalystHistoryRecord, 'id' | 'issuedAt' | 'recordedAt'>,
+  b: Pick<CatalystHistoryRecord, 'id' | 'issuedAt' | 'recordedAt'>,
+  dir: 'desc' | 'asc' = 'desc'
+): number {
+  const ta = Date.parse(a.issuedAt || a.recordedAt);
+  const tb = Date.parse(b.issuedAt || b.recordedAt);
+  const na = Number.isFinite(ta) ? ta : 0;
+  const nb = Number.isFinite(tb) ? tb : 0;
+  if (na !== nb) {
+    return dir === 'desc' ? nb - na : na - nb;
+  }
+  return dir === 'desc' ? b.id.localeCompare(a.id) : a.id.localeCompare(b.id);
+}
+
 export function mergeCatalystHistoryRecords(
   primary: CatalystHistoryRecord[],
   secondary: CatalystHistoryRecord[]
@@ -433,9 +448,7 @@ export function mergeCatalystHistoryRecords(
     const prev = byId.get(item.id);
     byId.set(item.id, prev ? pickMoreProgressedRecord(prev, item) : item);
   }
-  return Array.from(byId.values()).sort(
-    (a, b) => Date.parse(b.recordedAt || b.issuedAt) - Date.parse(a.recordedAt || a.issuedAt)
-  );
+  return Array.from(byId.values()).sort((a, b) => compareCatalystByIssuedAt(a, b, 'desc'));
 }
 
 export function computeCatalystHistoryStats(

@@ -13206,15 +13206,106 @@ import { GoogleGenAI as GoogleGenAI3 } from "@google/genai";
 var CACHE_DIR2 = getWritableCacheDir("news");
 var DEEP_VERIFY_FILE = path8.join(CACHE_DIR2, "deep-verify.json");
 var DEEP_VERIFY_TTL_MS = 30 * 60 * 1e3;
-var MAX_CACHE_ENTRIES = 120;
+var EVIDENCE_TTL_MS = 10 * 60 * 1e3;
+var SEARCH_TOOL_COOLDOWN_MS = 5 * 60 * 1e3;
+var MAX_CACHE_ENTRIES = 160;
 var BROWSER_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
   Accept: "application/json, application/rss+xml, text/xml;q=0.9, */*;q=0.8",
   "Accept-Language": "en-US,en;q=0.9"
 };
+var STOP_WORDS = /* @__PURE__ */ new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "that",
+  "this",
+  "from",
+  "into",
+  "over",
+  "under",
+  "after",
+  "before",
+  "about",
+  "amid",
+  "says",
+  "said",
+  "will",
+  "have",
+  "has",
+  "its",
+  "their",
+  "new",
+  "news",
+  "stock",
+  "stocks",
+  "share",
+  "shares",
+  "ltd",
+  "limited",
+  "india",
+  "indian",
+  "company",
+  "nse",
+  "bse",
+  "today",
+  "live",
+  "update",
+  "updates",
+  "report",
+  "reports",
+  "quarter",
+  "fiscal",
+  "year",
+  "crore",
+  "lakh",
+  "million",
+  "billion",
+  "percent",
+  "rise",
+  "rises",
+  "fall",
+  "falls",
+  "gain",
+  "gains",
+  "jump",
+  "jumps",
+  "high",
+  "low",
+  "market",
+  "markets",
+  "equity"
+]);
+var VERDICT_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    status: {
+      type: "string",
+      enum: ["CONFIRMED", "MIXED", "CONTRADICTED"],
+      description: "CONFIRMED if official filings or multiple credible outlets corroborate the catalyst; MIXED if sources partially support or mention uncertainty/stale context; CONTRADICTED if filings or credible outlets deny, retract, or contradict the headline."
+    },
+    summary: {
+      type: "string",
+      description: "1-2 crisp, plain-language sentences summarizing what the live official filings and independent news outlets show."
+    },
+    contradictions: {
+      type: "array",
+      items: { type: "string" },
+      description: "Any denial, retraction, mismatching figure/date, or conflicting report."
+    },
+    citedIndices: {
+      type: "array",
+      items: { type: "integer" },
+      description: "0-based indices referencing the numbered [S#] source items that most directly back this verdict."
+    }
+  },
+  required: ["status", "summary", "contradictions"]
+};
 var memCache = /* @__PURE__ */ new Map();
 var inflightMap = /* @__PURE__ */ new Map();
 var diskLoaded = false;
+var googleSearchBlockedUntil = 0;
 function loadDiskCache() {
   if (diskLoaded) return;
   diskLoaded = true;
@@ -13234,21 +13325,27 @@ function loadDiskCache() {
 function saveDiskCache() {
   try {
     fs9.mkdirSync(CACHE_DIR2, { recursive: true });
-    const entries = Array.from(memCache.entries()).sort((a, b) => Date.parse(b[1].checkedAt) - Date.parse(a[1].checkedAt)).slice(0, MAX_CACHE_ENTRIES);
-    memCache.clear();
+    const entries = Array.from(memCache.entries()).filter(([, v]) => v.aiGroundedStatus !== "UNAVAILABLE" && !v.aiStagePending).sort((a, b) => Date.parse(b[1].checkedAt) - Date.parse(a[1].checkedAt)).slice(0, MAX_CACHE_ENTRIES);
     const obj = {};
     for (const [k, v] of entries) {
-      memCache.set(k, v);
       obj[k] = v;
     }
     fs9.writeFileSync(DEEP_VERIFY_FILE, JSON.stringify(obj), "utf8");
   } catch {
   }
 }
-function isEntryFresh(entry) {
+function isFullyVerifiedFresh(entry) {
   if (!entry) return false;
+  if (entry.aiStagePending) return false;
+  if (entry.aiGroundedStatus === "UNAVAILABLE") return false;
   const age = Date.now() - Date.parse(entry.checkedAt);
   return Number.isFinite(age) && age >= 0 && age < DEEP_VERIFY_TTL_MS;
+}
+function isEvidenceFresh(entry) {
+  if (!entry) return false;
+  if (entry.filings.length === 0 && entry.newsSources.length === 0) return false;
+  const age = Date.now() - Date.parse(entry.checkedAt);
+  return Number.isFinite(age) && age >= 0 && age < EVIDENCE_TTL_MS;
 }
 function decodeXmlEntities(text) {
   return text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").trim();
@@ -13265,150 +13362,417 @@ function isSafeHttpUrl(raw) {
     return false;
   }
 }
-async function fetchMultiSourceRss(symbol, companyName) {
-  const cleanCo = companyName.replace(/\b(Limited|Ltd\.?|India|Pvt\.?)\b/gi, "").trim();
-  const q = encodeURIComponent(
-    cleanCo && cleanCo.length >= 3 ? `"${cleanCo}" OR "NSE:${symbol}" stock` : `"NSE:${symbol}" OR "${symbol}" share`
-  );
-  const url = `https://news.google.com/rss/search?q=${q}&hl=en-IN&gl=IN&ceid=IN:en`;
+function cleanCompanyName(raw) {
+  return raw.replace(/\b(Limited|Ltd\.?|Private|Pvt\.?|India|Holdings?|Industries?|Enterprises?|Corporation|Corp\.?)\b/gi, "").replace(/\s+/g, " ").trim();
+}
+function extractKeywords(text, exclude) {
+  const tokens = text.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((t) => t.length >= 3 && !STOP_WORDS.has(t) && !exclude.has(t));
+  return Array.from(new Set(tokens)).slice(0, 14);
+}
+function scoreRelevance(candidateText, headlineKeywords, symbol, recencyIso) {
+  const lower = candidateText.toLowerCase();
+  let matched = 0;
+  for (const kw of headlineKeywords) {
+    if (lower.includes(kw)) matched += 1;
+  }
+  const keywordRatio = headlineKeywords.length > 0 ? matched / Math.min(headlineKeywords.length, 5) : 0;
+  let score = Math.round(Math.min(1, keywordRatio) * 70);
+  if (lower.includes(symbol.toLowerCase())) score += 12;
+  if (recencyIso) {
+    const ts = Date.parse(recencyIso);
+    if (Number.isFinite(ts)) {
+      const ageDays = Math.max(0, (Date.now() - ts) / (24 * 60 * 60 * 1e3));
+      if (ageDays <= 3) score += 18;
+      else if (ageDays <= 10) score += 12;
+      else if (ageDays <= 30) score += 6;
+    }
+  }
+  const clamped = Math.max(0, Math.min(100, score));
+  const matchLevel = matched >= 2 || clamped >= 45 ? "direct" : "related";
+  return { matchLevel, matchScore: clamped };
+}
+function rankFilings(filings, headlineKeywords, symbol) {
+  return filings.map((f) => {
+    const { matchLevel, matchScore } = scoreRelevance(
+      `${f.category} ${f.summary}`,
+      headlineKeywords,
+      symbol,
+      f.filedAt
+    );
+    return { ...f, matchLevel, matchScore };
+  }).sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0)).slice(0, 8);
+}
+function rankNews(news, headlineKeywords, symbol) {
+  return news.map((n) => {
+    const { matchLevel, matchScore } = scoreRelevance(
+      n.title,
+      headlineKeywords,
+      symbol,
+      n.publishedAt
+    );
+    return { ...n, matchLevel, matchScore };
+  }).sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0)).slice(0, 10);
+}
+function parseNseFilingRows(json) {
+  if (!Array.isArray(json)) return [];
+  const out = [];
+  for (const row of json.slice(0, 16)) {
+    if (!row || typeof row !== "object") continue;
+    const obj = row;
+    const desc = String(obj.desc ?? "").trim();
+    const details = String(obj.attchmntText ?? "").trim();
+    const dt = String(obj.an_dt ?? "").trim();
+    const rawAtt = String(obj.attchmntFile ?? "").trim();
+    let attachmentUrl = null;
+    if (rawAtt) {
+      if (rawAtt.startsWith("/")) {
+        attachmentUrl = `https://www.nseindia.com${rawAtt}`;
+      } else if (isSafeHttpUrl(rawAtt)) {
+        attachmentUrl = rawAtt;
+      }
+    }
+    if (!desc && !details) continue;
+    out.push({
+      exchange: "NSE",
+      category: desc || "Corporate Announcement",
+      summary: (details || desc).slice(0, 280),
+      filedAt: dt || "Recent",
+      attachmentUrl
+    });
+  }
+  return out;
+}
+async function fetchOfficialNseFilings(symbol) {
+  const cleanSym = symbol.toUpperCase().replace(/\.(NS|BO)$/, "").trim();
+  if (!/^[A-Z0-9&-]{1,24}$/.test(cleanSym)) return [];
+  const apiPath = `/api/corporate-announcements?index=equities&symbol=${encodeURIComponent(cleanSym)}`;
+  try {
+    const data = await fetchNseJson(apiPath, 6500);
+    const parsed = parseNseFilingRows(data);
+    if (parsed.length > 0) return parsed;
+  } catch {
+  }
+  try {
+    const resp = await fetch(`https://www.nseindia.com${apiPath}`, {
+      headers: {
+        ...BROWSER_HEADERS,
+        Referer: "https://www.nseindia.com/companies-listing/corporate-filings-announcements"
+      },
+      signal: AbortSignal.timeout(6500)
+    });
+    if (!resp.ok) return [];
+    const json = await resp.json();
+    return parseNseFilingRows(json);
+  } catch {
+    return [];
+  }
+}
+async function fetchOfficialBseFilings(bseCode) {
+  const code = (bseCode ?? "").trim();
+  if (!/^\d{4,8}$/.test(code)) return [];
+  const today = /* @__PURE__ */ new Date();
+  const from = new Date(today.getTime() - 90 * 24 * 60 * 60 * 1e3);
+  const fmt = (d) => `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`;
+  const url = `https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w?pageno=1&strCat=-1&strPrevDate=${fmt(from)}&strScrip=${encodeURIComponent(code)}&strSearch=P&strToDate=${fmt(today)}&strType=C&subcategory=-1`;
+  try {
+    const resp = await fetch(url, {
+      headers: {
+        ...BROWSER_HEADERS,
+        Origin: "https://www.bseindia.com",
+        Referer: "https://www.bseindia.com/"
+      },
+      signal: AbortSignal.timeout(6500)
+    });
+    if (!resp.ok) return [];
+    const json = await resp.json();
+    const rows = Array.isArray(json?.Table) ? json.Table : [];
+    const out = [];
+    for (const row of rows.slice(0, 12)) {
+      const cat = String(row.CATEGORYNAME ?? row.SUBCATNAME ?? "").trim();
+      const summary = String(row.HEADLINE ?? row.NEWSSUB ?? "").trim();
+      const dt = String(row.NEWS_DT ?? row.DT_TM ?? "").trim();
+      const att = String(row.ATTACHMENTNAME ?? "").trim();
+      if (!summary && !cat) continue;
+      const attachmentUrl = att ? `https://www.bseindia.com/xml-data/corpfiling/AttachLive/${encodeURIComponent(att)}` : null;
+      out.push({
+        exchange: "BSE",
+        category: cat || "Corporate Announcement",
+        summary: (summary || cat).slice(0, 280),
+        filedAt: dt ? dt.slice(0, 16) : "Recent",
+        attachmentUrl
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+async function fetchRssQuery(query, limit) {
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-IN&gl=IN&ceid=IN:en`;
   try {
     const resp = await fetch(url, {
       headers: BROWSER_HEADERS,
-      signal: AbortSignal.timeout(7e3)
+      signal: AbortSignal.timeout(6500)
     });
     if (!resp.ok) return [];
     const xml = await resp.text();
     const items = xml.match(/<item>[\s\S]*?<\/item>/gi) ?? [];
     const parsed = [];
-    for (const block of items.slice(0, 14)) {
+    for (const block of items.slice(0, limit)) {
       const rawTitle = extractTag(block, "title");
       const link = extractTag(block, "link");
       const pubDate = extractTag(block, "pubDate");
       const sourceMatch = block.match(/<source[^>]*>([\s\S]*?)<\/source>/i);
       const sourceName = sourceMatch ? decodeXmlEntities(sourceMatch[1]) : "Financial News";
       if (!rawTitle || !isSafeHttpUrl(link)) continue;
-      const title = rawTitle.replace(/\s+-\s+[^-]{2,40}$/, "").trim();
+      const title = rawTitle.replace(/\s+-\s+[^-]{2,45}$/, "").trim();
       const ts = Date.parse(pubDate);
       const publishedAt = Number.isFinite(ts) ? new Date(ts).toISOString() : (/* @__PURE__ */ new Date()).toISOString();
       parsed.push({ title, sourceName, url: link, publishedAt });
     }
-    return deduplicateIndependentOutlets(parsed).slice(0, 8);
+    return parsed;
   } catch {
     return [];
   }
 }
-async function fetchOfficialNseFilings(symbol) {
-  const safeSym = encodeURIComponent(symbol.toUpperCase());
-  const url = `https://www.nseindia.com/api/corporate-announcements?index=equities&symbol=${safeSym}`;
-  try {
-    const resp = await fetch(url, {
-      headers: {
-        ...BROWSER_HEADERS,
-        Referer: "https://www.nseindia.com/companies-listing/corporate-filings-announcements"
-      },
-      signal: AbortSignal.timeout(7e3)
-    });
-    if (!resp.ok) return [];
-    const json = await resp.json();
-    if (!Array.isArray(json)) return [];
-    const out = [];
-    for (const row of json.slice(0, 8)) {
-      if (!row || typeof row !== "object") continue;
-      const obj = row;
-      const desc = String(obj.desc ?? "").trim();
-      const details = String(obj.attchmntText ?? "").trim();
-      const dt = String(obj.an_dt ?? "").trim();
-      const rawAtt = String(obj.attchmntFile ?? "").trim();
-      const attachmentUrl = rawAtt && isSafeHttpUrl(rawAtt) ? rawAtt : rawAtt && rawAtt.startsWith("/") ? `https://www.nseindia.com${rawAtt}` : null;
-      if (!desc && !details) continue;
-      out.push({
-        exchange: "NSE",
-        category: desc || "Corporate Announcement",
-        summary: (details || desc).slice(0, 260),
-        filedAt: dt || "Recent",
-        attachmentUrl
-      });
+async function fetchMultiSourceRss(symbol, companyName, headlineKeywords) {
+  const cleanCo = cleanCompanyName(companyName);
+  const anchor = cleanCo && cleanCo.length >= 3 ? cleanCo : symbol;
+  const topKeywords = headlineKeywords.slice(0, 3).join(" ");
+  const targetedQuery = topKeywords ? `"${anchor}" (${topKeywords}) stock OR share OR filing` : `"${anchor}" OR "NSE:${symbol}" stock`;
+  const broadQuery = cleanCo && cleanCo.length >= 3 ? `"${cleanCo}" OR "NSE:${symbol}" (results OR order OR board OR SEBI OR filing OR share)` : `"NSE:${symbol}" OR "${symbol}" share`;
+  const [targeted, broad] = await Promise.all([
+    fetchRssQuery(targetedQuery, 12),
+    fetchRssQuery(broadQuery, 12)
+  ]);
+  return deduplicateIndependentOutlets([...targeted, ...broad]);
+}
+function extractGroundedCitations(interaction) {
+  const citations = [];
+  const seen = /* @__PURE__ */ new Set();
+  const pushCit = (rawUrl, rawTitle) => {
+    const url = typeof rawUrl === "string" ? rawUrl.trim() : "";
+    if (!url || !isSafeHttpUrl(url) || seen.has(url)) return;
+    seen.add(url);
+    let title = typeof rawTitle === "string" && rawTitle.trim() ? rawTitle.trim() : "";
+    if (!title) {
+      try {
+        title = new URL(url).hostname;
+      } catch {
+        title = "Source";
+      }
     }
-    return out.slice(0, 5);
+    citations.push({ title: title.slice(0, 80), url });
+  };
+  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+  for (const step of steps) {
+    if (step?.type !== "model_output") continue;
+    const content = Array.isArray(step.content) ? step.content : [];
+    for (const block of content) {
+      if (block?.type !== "text") continue;
+      const annotations = Array.isArray(block.annotations) ? block.annotations : [];
+      for (const ann of annotations) {
+        if (ann?.type === "url_citation") {
+          pushCit(ann.url, ann.title);
+        }
+      }
+    }
+  }
+  const outputs = interaction?.outputs ?? [];
+  for (const out of outputs) {
+    const annotations = out?.annotations;
+    if (!Array.isArray(annotations)) continue;
+    for (const ann of annotations) {
+      const a = ann;
+      pushCit(a?.url, a?.title);
+    }
+  }
+  return citations.slice(0, 8);
+}
+function buildIndexedEvidence(filings, newsSources) {
+  const items = [];
+  for (const f of filings.slice(0, 6)) {
+    items.push({
+      index: items.length,
+      label: `[${f.exchange} Filing \xB7 ${f.filedAt}] ${f.category}: ${f.summary}`,
+      title: `${f.exchange}: ${f.category}`,
+      url: f.attachmentUrl && isSafeHttpUrl(f.attachmentUrl) ? f.attachmentUrl : null
+    });
+  }
+  for (const n of newsSources.slice(0, 8)) {
+    items.push({
+      index: items.length,
+      label: `[News \xB7 ${n.sourceName} \xB7 ${n.publishedAt.slice(0, 10)}] ${n.title}`,
+      title: `${n.sourceName}: ${n.title.slice(0, 56)}`,
+      url: isSafeHttpUrl(n.url) ? n.url : null
+    });
+  }
+  return items;
+}
+function parseVerdictJson(rawText) {
+  const trimmed = rawText.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  const jsonMatch = candidate.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    return { status: null, summary: trimmed.slice(0, 320), contradictions: [], citedIndices: [] };
+  }
+  try {
+    const parsed = JSON.parse(jsonMatch[0]);
+    const rawStatus = String(parsed.status ?? "").toUpperCase().trim();
+    const status = rawStatus === "CONFIRMED" || rawStatus === "MIXED" || rawStatus === "CONTRADICTED" ? rawStatus : null;
+    const summary = typeof parsed.summary === "string" && parsed.summary.trim() ? parsed.summary.trim().slice(0, 440) : "";
+    const contradictions = Array.isArray(parsed.contradictions) ? parsed.contradictions.map((c) => String(c).trim()).filter(Boolean).slice(0, 5) : [];
+    const citedIndices = Array.isArray(parsed.citedIndices) ? parsed.citedIndices.map((i) => Number(i)).filter((n) => Number.isInteger(n) && n >= 0) : [];
+    return { status, summary, contradictions, citedIndices };
   } catch {
-    return [];
+    return { status: null, summary: trimmed.slice(0, 320), contradictions: [], citedIndices: [] };
   }
 }
-async function runGeminiGroundedAudit(input) {
+function isQuotaError(err) {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return msg.includes("429") || msg.toLowerCase().includes("quota") || msg.toLowerCase().includes("resource_exhausted");
+}
+async function runAiVerificationAudit(input, options) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return {
       status: "UNAVAILABLE",
-      summary: "AI grounded audit skipped (GEMINI_API_KEY not configured on server).",
+      mode: "none",
+      summary: "AI verification is currently unavailable because no server API key is configured.",
       contradictions: [],
       citations: []
     };
   }
-  try {
-    const ai = new GoogleGenAI3({
-      apiKey,
-      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-    });
-    const filingsContext = input.filings.length > 0 ? input.filings.slice(0, 3).map((f) => `[${f.filedAt}] ${f.category}: ${f.summary}`).join("\n") : "No recent NSE filings retrieved directly.";
-    const newsContext = input.newsSources.length > 0 ? input.newsSources.slice(0, 4).map((n) => `${n.sourceName}: ${n.title}`).join("\n") : "No additional RSS headlines retrieved.";
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
-      system_instruction: 'You are a strict Indian equity research fact-checker. Use Google Search to independently verify the claimed news catalyst against official NSE/BSE filings and credible Indian financial publications. Never invent facts, dates, or URLs. Return ONLY a JSON object: {"status":"CONFIRMED"|"MIXED"|"CONTRADICTED","summary":"1-2 crisp plain sentences summarizing what independent sources confirm","contradictions":["any retraction, denial, outdated date, or conflicting detail"]}.',
-      input: `Verify this stock catalyst:
+  const ai = new GoogleGenAI3({
+    apiKey,
+    httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+  });
+  const evidence = buildIndexedEvidence(input.filings, input.newsSources);
+  const evidenceBlock = evidence.length > 0 ? evidence.map((e) => `[S${e.index}] ${e.label}`).join("\n") : "No official NSE/BSE filings or RSS headlines were retrieved for this stock.";
+  const shouldTryGoogleSearch = Boolean(options?.probeSearchTool) || Date.now() >= googleSearchBlockedUntil;
+  if (shouldTryGoogleSearch) {
+    try {
+      const interaction = await ai.interactions.create(
+        {
+          model: "gemini-helium",
+          system_instruction: 'You are a strict Indian equity research fact-checker. Use Google Search to independently verify the claimed stock catalyst against official NSE/BSE filings and credible Indian financial publications. Never invent facts, dates, or URLs. Return ONLY a JSON object: {"status":"CONFIRMED"|"MIXED"|"CONTRADICTED","summary":"1-2 crisp plain sentences summarizing what independent sources confirm or dispute","contradictions":["any retraction, denial, outdated date, or conflicting detail"]}.',
+          input: `Verify this stock catalyst:
 Stock: ${input.symbol} (${input.companyName})
 Claimed Headline: ${input.headline}
 
-Recent NSE Filings:
-${filingsContext}
-
-Additional News Sources:
-${newsContext}`,
-      tools: [{ type: "google_search" }],
-      store: false
-    });
-    const rawText = interaction.output_text?.trim() ?? "";
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-    let parsed = {};
-    if (jsonMatch) {
-      try {
-        parsed = JSON.parse(jsonMatch[0]);
-      } catch {
-        parsed = {};
+Retrieved Live Sources:
+${evidenceBlock}`,
+          tools: [{ type: "google_search" }],
+          store: false
+        },
+        {
+          timeout_ms: 14e3,
+          retries: { strategy: "none" }
+        }
+      );
+      googleSearchBlockedUntil = 0;
+      const verdict = parseVerdictJson(interaction.output_text ?? "");
+      const citations = extractGroundedCitations(interaction);
+      if (verdict.status) {
+        return {
+          status: verdict.status,
+          mode: "google_search",
+          summary: verdict.summary || "Google Search grounded verification completed.",
+          contradictions: verdict.contradictions,
+          citations
+        };
+      }
+    } catch (err) {
+      if (isQuotaError(err)) {
+        googleSearchBlockedUntil = Date.now() + SEARCH_TOOL_COOLDOWN_MS;
       }
     }
-    const rawStatus = String(parsed.status ?? "").toUpperCase();
-    const status = rawStatus === "CONTRADICTED" ? "CONTRADICTED" : rawStatus === "MIXED" ? "MIXED" : "CONFIRMED";
-    const citations = [];
-    const seenUrls = /* @__PURE__ */ new Set();
-    const outputs = interaction.outputs ?? [];
-    for (const out of outputs) {
-      const annotations = out?.annotations;
-      if (!Array.isArray(annotations)) continue;
-      for (const ann of annotations) {
-        const a = ann;
-        const url = typeof a.url === "string" ? a.url : "";
-        if (!url || !isSafeHttpUrl(url) || seenUrls.has(url)) continue;
-        seenUrls.add(url);
-        citations.push({
-          title: typeof a.title === "string" && a.title.trim() ? a.title.trim() : new URL(url).hostname,
-          url
-        });
-      }
-    }
-    return {
-      status,
-      summary: typeof parsed.summary === "string" && parsed.summary.trim() ? parsed.summary.trim().slice(0, 420) : rawText.slice(0, 320) || "Grounded verification completed.",
-      contradictions: Array.isArray(parsed.contradictions) ? parsed.contradictions.map((c) => String(c).trim()).filter(Boolean).slice(0, 4) : [],
-      citations: citations.slice(0, 6)
-    };
-  } catch (err) {
+  }
+  if (evidence.length === 0) {
     return {
       status: "UNAVAILABLE",
-      summary: `AI grounded check unavailable (${err instanceof Error ? err.message.slice(0, 80) : "request failed"}).`,
+      mode: "none",
+      summary: "No live NSE/BSE filings or independent news articles were returned to cross-check this headline right now.",
       contradictions: [],
       citations: []
     };
   }
+  const systemPrompt = "You are a strict Indian equity research fact-checker. Verify the claimed stock catalyst strictly against the provided live retrieved official NSE/BSE filings and independent news headlines labeled [S0], [S1], etc. Do NOT claim you browsed the live web beyond these retrieved sources. Be accurate: return CONFIRMED only if one or more official filings or credible outlets corroborate the event/company catalyst; MIXED if sources only relate generally to the company without directly confirming the specific claim; CONTRADICTED if any retrieved source denies, retracts, or contradicts the headline. Return valid JSON matching the schema and list the exact [S#] indices you relied on in citedIndices.";
+  const userPrompt = `Stock: ${input.symbol} (${input.companyName})
+Claimed Headline: ${input.headline}
+
+Live Retrieved Sources:
+${evidenceBlock}`;
+  const fallbackModels = [
+    { model: "gemini-3.5-flash-lite" },
+    { model: "gemini-helium", generationConfig: { thinking_level: "minimal" } }
+  ];
+  let lastErr = "";
+  for (const cfg of fallbackModels) {
+    try {
+      const interaction = await ai.interactions.create(
+        {
+          model: cfg.model,
+          system_instruction: systemPrompt,
+          input: userPrompt,
+          ...cfg.generationConfig ? { generation_config: cfg.generationConfig } : {},
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: VERDICT_JSON_SCHEMA
+          },
+          store: false
+        },
+        {
+          timeout_ms: 12e3,
+          retries: { strategy: "none" }
+        }
+      );
+      const verdict = parseVerdictJson(interaction.output_text ?? "");
+      if (!verdict.status) {
+        lastErr = "Unstructured AI response.";
+        continue;
+      }
+      const citations = [];
+      const seenUrls = /* @__PURE__ */ new Set();
+      const indicesToUse = verdict.citedIndices.length > 0 ? verdict.citedIndices : evidence.slice(0, 4).map((e) => e.index);
+      for (const idx of indicesToUse) {
+        const item = evidence[idx];
+        if (!item?.url || seenUrls.has(item.url)) continue;
+        seenUrls.add(item.url);
+        citations.push({ title: item.title, url: item.url });
+      }
+      return {
+        status: verdict.status,
+        mode: "live_evidence",
+        summary: verdict.summary || "Cross-checked against live retrieved official filings and news.",
+        contradictions: verdict.contradictions,
+        citations: citations.slice(0, 6)
+      };
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : "request failed";
+    }
+  }
+  return {
+    status: "UNAVAILABLE",
+    mode: "none",
+    summary: lastErr.includes("429") ? "AI cross-check hit a temporary quota limit. Live filings and news above remain available \u2014 click Retry AI Check shortly." : `AI cross-check temporarily unavailable (${lastErr.slice(0, 100)}).`,
+    contradictions: [],
+    citations: []
+  };
+}
+function computeOverallStatus(filings, newsSources, aiStatus) {
+  if (aiStatus === "CONTRADICTED") return "CONTRADICTED";
+  const directFilings = filings.filter((f) => f.matchLevel === "direct").length;
+  const directNews = newsSources.filter((n) => n.matchLevel === "direct").length;
+  if (filings.length > 0 && (directNews >= 1 || newsSources.length >= 2 || aiStatus === "CONFIRMED") || directFilings >= 1 && aiStatus === "CONFIRMED") {
+    return "VERIFIED_STRONG";
+  }
+  if (newsSources.length >= 2 || aiStatus === "CONFIRMED" || filings.length > 0) {
+    return "VERIFIED_PARTIAL";
+  }
+  return "SINGLE_SOURCE";
 }
 function getCachedDeepVerification(event) {
   loadDiskCache();
@@ -13417,34 +13781,85 @@ function getCachedDeepVerification(event) {
 }
 async function runDeepVerificationForPick(input, options) {
   loadDiskCache();
-  const key = buildDeepVerifyKey(input.symbol, input.publishedAt, input.headline);
+  const stage = options?.stage ?? "full";
+  const cleanSym = input.symbol.toUpperCase().replace(/\.(NS|BO)$/, "").trim();
+  const key = buildDeepVerifyKey(cleanSym, input.publishedAt, input.headline);
   if (!options?.force) {
     const existing = memCache.get(key);
-    if (isEntryFresh(existing)) return existing;
+    if (isFullyVerifiedFresh(existing)) {
+      return { ...existing, aiStagePending: false };
+    }
+    if (stage === "fast" && isEvidenceFresh(existing)) {
+      return {
+        ...existing,
+        aiStagePending: existing.aiGroundedStatus === "UNAVAILABLE"
+      };
+    }
   }
-  const inflight = inflightMap.get(key);
+  const flightKey = `${stage}:${key}`;
+  const inflight = inflightMap.get(flightKey);
   if (inflight) return inflight;
   const task = (async () => {
-    const [newsSources, filings] = await Promise.all([
-      fetchMultiSourceRss(input.symbol, input.companyName),
-      fetchOfficialNseFilings(input.symbol)
+    const excludeTokens = /* @__PURE__ */ new Set([
+      cleanSym.toLowerCase(),
+      ...cleanCompanyName(input.companyName).toLowerCase().split(/\s+/).filter((t) => t.length >= 3)
     ]);
-    const aiAudit = await runGeminiGroundedAudit({
-      symbol: input.symbol,
-      companyName: input.companyName,
-      headline: input.headline,
-      filings,
-      newsSources
-    });
-    const overallStatus = aiAudit.status === "CONTRADICTED" ? "CONTRADICTED" : filings.length > 0 && (newsSources.length >= 2 || aiAudit.status === "CONFIRMED") ? "VERIFIED_STRONG" : newsSources.length >= 2 || aiAudit.status === "CONFIRMED" || filings.length > 0 ? "VERIFIED_PARTIAL" : "SINGLE_SOURCE";
+    const headlineKeywords = extractKeywords(input.headline, excludeTokens);
+    let filings = Array.isArray(input.filings) ? input.filings : [];
+    let newsSources = Array.isArray(input.newsSources) ? input.newsSources : [];
+    const needsEvidenceFetch = stage === "fast" || stage === "full" || filings.length === 0 && newsSources.length === 0;
+    if (needsEvidenceFetch) {
+      const [nseFilings, bseFilings, rssNews] = await Promise.all([
+        fetchOfficialNseFilings(cleanSym),
+        fetchOfficialBseFilings(input.bseCode),
+        fetchMultiSourceRss(cleanSym, input.companyName, headlineKeywords)
+      ]);
+      filings = rankFilings([...nseFilings, ...bseFilings], headlineKeywords, cleanSym);
+      newsSources = rankNews(rssNews, headlineKeywords, cleanSym);
+    }
+    const directMatchesCount = filings.filter((f) => f.matchLevel === "direct").length + newsSources.filter((n) => n.matchLevel === "direct").length;
+    if (stage === "fast") {
+      const partial = {
+        key,
+        symbol: cleanSym,
+        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        overallStatus: computeOverallStatus(filings, newsSources, "UNAVAILABLE"),
+        officialFilingsCount: filings.length,
+        independentNewsCount: newsSources.length,
+        directMatchesCount,
+        aiGroundedStatus: "UNAVAILABLE",
+        aiVerificationMode: "none",
+        aiStagePending: true,
+        aiSummary: "Official filings and news loaded. Running AI source verification\u2026",
+        contradictions: [],
+        filings,
+        newsSources,
+        aiCitations: []
+      };
+      memCache.set(key, partial);
+      return partial;
+    }
+    const aiAudit = await runAiVerificationAudit(
+      {
+        symbol: cleanSym,
+        companyName: input.companyName,
+        headline: input.headline,
+        filings,
+        newsSources
+      },
+      { probeSearchTool: Boolean(options?.force) }
+    );
     const result = {
       key,
-      symbol: input.symbol.toUpperCase(),
+      symbol: cleanSym,
       checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      overallStatus,
+      overallStatus: computeOverallStatus(filings, newsSources, aiAudit.status),
       officialFilingsCount: filings.length,
       independentNewsCount: newsSources.length,
+      directMatchesCount,
       aiGroundedStatus: aiAudit.status,
+      aiVerificationMode: aiAudit.mode,
+      aiStagePending: false,
       aiSummary: aiAudit.summary,
       contradictions: aiAudit.contradictions,
       filings,
@@ -13452,17 +13867,19 @@ async function runDeepVerificationForPick(input, options) {
       aiCitations: aiAudit.citations
     };
     memCache.set(key, result);
-    saveDiskCache();
+    if (aiAudit.status !== "UNAVAILABLE") {
+      saveDiskCache();
+    }
     return result;
   })().finally(() => {
-    inflightMap.delete(key);
+    inflightMap.delete(flightKey);
   });
-  inflightMap.set(key, task);
+  inflightMap.set(flightKey, task);
   return task;
 }
 function scheduleAutoDeepVerification(events) {
   loadDiskCache();
-  const pending = events.filter((ev) => ev.priceConfirmation === "CONFIRMED").filter((ev) => !isEntryFresh(getCachedDeepVerification(ev))).slice(0, 6);
+  const pending = events.filter((ev) => ev.priceConfirmation === "CONFIRMED").filter((ev) => !isFullyVerifiedFresh(getCachedDeepVerification(ev))).slice(0, 6);
   if (pending.length === 0) return;
   void (async () => {
     const CONCURRENCY = 2;
@@ -13473,6 +13890,7 @@ function scheduleAutoDeepVerification(events) {
           const ev = pending[i++];
           await runDeepVerificationForPick({
             symbol: ev.symbol,
+            bseCode: /^\d{4,8}$/.test(ev.bseCode || "") ? ev.bseCode : void 0,
             companyName: ev.companyName,
             headline: ev.headline,
             publishedAt: ev.publishedAt
@@ -13731,6 +14149,16 @@ function pickMoreProgressedRecord(a, b) {
   }
   return a;
 }
+function compareCatalystByIssuedAt(a, b, dir = "desc") {
+  const ta = Date.parse(a.issuedAt || a.recordedAt);
+  const tb = Date.parse(b.issuedAt || b.recordedAt);
+  const na = Number.isFinite(ta) ? ta : 0;
+  const nb = Number.isFinite(tb) ? tb : 0;
+  if (na !== nb) {
+    return dir === "desc" ? nb - na : na - nb;
+  }
+  return dir === "desc" ? b.id.localeCompare(a.id) : a.id.localeCompare(b.id);
+}
 function mergeCatalystHistoryRecords(primary, secondary) {
   const byId = /* @__PURE__ */ new Map();
   for (const item of [...primary, ...secondary]) {
@@ -13738,9 +14166,7 @@ function mergeCatalystHistoryRecords(primary, secondary) {
     const prev = byId.get(item.id);
     byId.set(item.id, prev ? pickMoreProgressedRecord(prev, item) : item);
   }
-  return Array.from(byId.values()).sort(
-    (a, b) => Date.parse(b.recordedAt || b.issuedAt) - Date.parse(a.recordedAt || a.issuedAt)
-  );
+  return Array.from(byId.values()).sort((a, b) => compareCatalystByIssuedAt(a, b, "desc"));
 }
 function computeCatalystHistoryStats(records) {
   const evaluated = records.filter((r) => r.status === "Evaluated");
@@ -14535,7 +14961,7 @@ function readHistoryLedger() {
   }
 }
 function writeHistoryLedger(records) {
-  const sorted = [...records].sort((a, b) => Date.parse(b.recordedAt || b.issuedAt) - Date.parse(a.recordedAt || a.issuedAt)).slice(0, MAX_HISTORY_RECORDS);
+  const sorted = [...records].sort((a, b) => compareCatalystByIssuedAt(a, b, "desc")).slice(0, MAX_HISTORY_RECORDS);
   const payload = {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
     records: sorted
@@ -14757,45 +15183,45 @@ newsRouter.post("/history/verify", async (req, res) => {
 newsRouter.post("/deep-verify", async (req, res) => {
   try {
     const body = req.body ?? {};
-    const universe = await getTop1000Universe(false);
+    const rawStage = body.stage;
+    const stage = rawStage === "fast" || rawStage === "ai" ? rawStage : "full";
     if (Array.isArray(body.events)) {
-      const targets = body.events.filter((e) => e && typeof e.symbol === "string" && typeof e.headline === "string").filter((e) => isSymbolInTop1000(String(e.symbol), universe)).slice(0, 6);
+      const targets = body.events.filter((e) => e && typeof e.symbol === "string" && typeof e.headline === "string").map((e) => ({
+        symbol: String(e.symbol).toUpperCase().replace(/\.(NS|BO)$/, "").trim(),
+        bseCode: typeof e.bseCode === "string" ? e.bseCode.trim() : void 0,
+        companyName: String(e.companyName || e.symbol),
+        headline: String(e.headline),
+        publishedAt: String(e.publishedAt || (/* @__PURE__ */ new Date()).toISOString())
+      })).filter((e) => /^[A-Z0-9&-]{1,24}$/.test(e.symbol)).slice(0, 6);
       const results = await Promise.all(
         targets.map(
-          (e) => runDeepVerificationForPick(
-            {
-              symbol: String(e.symbol).toUpperCase(),
-              companyName: String(e.companyName || e.symbol),
-              headline: String(e.headline),
-              publishedAt: String(e.publishedAt || (/* @__PURE__ */ new Date()).toISOString())
-            },
-            { force: Boolean(body.force) }
-          )
+          (e) => runDeepVerificationForPick(e, { force: Boolean(body.force), stage })
         )
       );
       res.json({ count: results.length, results });
       return;
     }
-    const symbol = String(body.symbol ?? "").trim().toUpperCase();
+    const symbol = String(body.symbol ?? "").trim().toUpperCase().replace(/\.(NS|BO)$/, "");
     const headline = String(body.headline ?? "").trim();
     if (!symbol || !headline) {
       res.status(400).json({ error: "Provide symbol and headline to run deep verification." });
       return;
     }
-    if (!isSymbolInTop1000(symbol, universe)) {
-      res.status(400).json({
-        error: `${symbol} is outside the Top 1000 Nifty / NSE universe.`
-      });
+    if (!/^[A-Z0-9&-]{1,24}$/.test(symbol)) {
+      res.status(400).json({ error: "Invalid stock symbol format." });
       return;
     }
     const result = await runDeepVerificationForPick(
       {
         symbol,
+        bseCode: typeof body.bseCode === "string" ? body.bseCode.trim() : void 0,
         companyName: String(body.companyName || symbol),
         headline,
-        publishedAt: String(body.publishedAt || (/* @__PURE__ */ new Date()).toISOString())
+        publishedAt: String(body.publishedAt || (/* @__PURE__ */ new Date()).toISOString()),
+        filings: Array.isArray(body.filings) ? body.filings.slice(0, 10) : void 0,
+        newsSources: Array.isArray(body.newsSources) ? body.newsSources.slice(0, 12) : void 0
       },
-      { force: Boolean(body.force) }
+      { force: Boolean(body.force), stage }
     );
     res.json({ result });
   } catch (err) {

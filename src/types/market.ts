@@ -486,6 +486,8 @@ export interface DeepVerificationFiling {
   summary: string;
   filedAt: string;
   attachmentUrl: string | null;
+  matchLevel?: 'direct' | 'related';
+  matchScore?: number;
 }
 
 export interface DeepVerificationNewsSource {
@@ -493,6 +495,8 @@ export interface DeepVerificationNewsSource {
   sourceName: string;
   url: string;
   publishedAt: string;
+  matchLevel?: 'direct' | 'related';
+  matchScore?: number;
 }
 
 export interface DeepVerificationAiCitation {
@@ -507,7 +511,10 @@ export interface DeepVerificationResult {
   overallStatus: 'VERIFIED_STRONG' | 'VERIFIED_PARTIAL' | 'SINGLE_SOURCE' | 'CONTRADICTED';
   officialFilingsCount: number;
   independentNewsCount: number;
+  directMatchesCount?: number;
   aiGroundedStatus: 'CONFIRMED' | 'MIXED' | 'CONTRADICTED' | 'UNAVAILABLE';
+  aiVerificationMode?: 'google_search' | 'live_evidence' | 'none';
+  aiStagePending?: boolean;
   aiSummary: string;
   contradictions: string[];
   filings: DeepVerificationFiling[];

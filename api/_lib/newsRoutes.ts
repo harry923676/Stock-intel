@@ -16,6 +16,7 @@ import {
 } from '../../src/lib/directionAlignment.ts';
 import {
   buildCatalystHistoryRecord,
+  compareCatalystByIssuedAt,
   computeCatalystHistoryStats,
   evaluateCatalystOutcome,
   mergeCatalystHistoryRecords,
@@ -858,7 +859,7 @@ function readHistoryLedger(): StoredHistoryLedger {
 
 function writeHistoryLedger(records: CatalystHistoryRecord[]): StoredHistoryLedger {
   const sorted = [...records]
-    .sort((a, b) => Date.parse(b.recordedAt || b.issuedAt) - Date.parse(a.recordedAt || a.issuedAt))
+    .sort((a, b) => compareCatalystByIssuedAt(a, b, 'desc'))
     .slice(0, MAX_HISTORY_RECORDS);
   const payload: StoredHistoryLedger = {
     updatedAt: new Date().toISOString(),
@@ -1181,59 +1182,75 @@ newsRouter.post('/deep-verify', async (req: Request, res: Response) => {
   try {
     const body = (req.body ?? {}) as {
       symbol?: string;
+      bseCode?: string;
       companyName?: string;
       headline?: string;
       publishedAt?: string;
       force?: boolean;
-      events?: Array<{ symbol?: string; companyName?: string; headline?: string; publishedAt?: string }>;
+      stage?: 'fast' | 'ai' | 'full';
+      filings?: Array<Record<string, unknown>>;
+      newsSources?: Array<Record<string, unknown>>;
+      events?: Array<{
+        symbol?: string;
+        bseCode?: string;
+        companyName?: string;
+        headline?: string;
+        publishedAt?: string;
+      }>;
     };
 
-    const universe = await getTop1000Universe(false);
+    const rawStage = body.stage;
+    const stage: 'fast' | 'ai' | 'full' =
+      rawStage === 'fast' || rawStage === 'ai' ? rawStage : 'full';
 
     if (Array.isArray(body.events)) {
       const targets = body.events
         .filter((e) => e && typeof e.symbol === 'string' && typeof e.headline === 'string')
-        .filter((e) => isSymbolInTop1000(String(e.symbol), universe))
+        .map((e) => ({
+          symbol: String(e.symbol).toUpperCase().replace(/\.(NS|BO)$/, '').trim(),
+          bseCode: typeof e.bseCode === 'string' ? e.bseCode.trim() : undefined,
+          companyName: String(e.companyName || e.symbol),
+          headline: String(e.headline),
+          publishedAt: String(e.publishedAt || new Date().toISOString()),
+        }))
+        .filter((e) => /^[A-Z0-9&-]{1,24}$/.test(e.symbol))
         .slice(0, 6);
 
       const results = await Promise.all(
         targets.map((e) =>
-          runDeepVerificationForPick(
-            {
-              symbol: String(e.symbol).toUpperCase(),
-              companyName: String(e.companyName || e.symbol),
-              headline: String(e.headline),
-              publishedAt: String(e.publishedAt || new Date().toISOString()),
-            },
-            { force: Boolean(body.force) }
-          )
+          runDeepVerificationForPick(e, { force: Boolean(body.force), stage })
         )
       );
       res.json({ count: results.length, results });
       return;
     }
 
-    const symbol = String(body.symbol ?? '').trim().toUpperCase();
+    const symbol = String(body.symbol ?? '').trim().toUpperCase().replace(/\.(NS|BO)$/, '');
     const headline = String(body.headline ?? '').trim();
     if (!symbol || !headline) {
       res.status(400).json({ error: 'Provide symbol and headline to run deep verification.' });
       return;
     }
-    if (!isSymbolInTop1000(symbol, universe)) {
-      res.status(400).json({
-        error: `${symbol} is outside the Top 1000 Nifty / NSE universe.`,
-      });
+    if (!/^[A-Z0-9&-]{1,24}$/.test(symbol)) {
+      res.status(400).json({ error: 'Invalid stock symbol format.' });
       return;
     }
 
     const result = await runDeepVerificationForPick(
       {
         symbol,
+        bseCode: typeof body.bseCode === 'string' ? body.bseCode.trim() : undefined,
         companyName: String(body.companyName || symbol),
         headline,
         publishedAt: String(body.publishedAt || new Date().toISOString()),
+        filings: Array.isArray(body.filings)
+          ? (body.filings.slice(0, 10) as unknown as Parameters<typeof runDeepVerificationForPick>[0]['filings'])
+          : undefined,
+        newsSources: Array.isArray(body.newsSources)
+          ? (body.newsSources.slice(0, 12) as unknown as Parameters<typeof runDeepVerificationForPick>[0]['newsSources'])
+          : undefined,
       },
-      { force: Boolean(body.force) }
+      { force: Boolean(body.force), stage }
     );
     res.json({ result });
   } catch (err) {

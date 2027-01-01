@@ -140,9 +140,14 @@ export async function loadCatalystHistoryCloud(
         // Skip malformed legacy doc
       }
     }
-    return items.sort(
-      (a, b) => Date.parse(b.recordedAt || b.issuedAt) - Date.parse(a.recordedAt || a.issuedAt)
-    );
+    return items.sort((a, b) => {
+      const ta = Date.parse(a.issuedAt || a.recordedAt);
+      const tb = Date.parse(b.issuedAt || b.recordedAt);
+      const na = Number.isFinite(ta) ? ta : 0;
+      const nb = Number.isFinite(tb) ? tb : 0;
+      if (na !== nb) return nb - na;
+      return b.id.localeCompare(a.id);
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
     return [];

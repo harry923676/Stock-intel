@@ -403,3 +403,42 @@ test('mergeCatalystHistoryRecords prefers Evaluated Target Hit and higher observ
   assert.equal(merged[0].outcome, 'Target Hit');
 });
 
+test('mergeCatalystHistoryRecords sorts by news issuedAt descending even if older news was recorded later', () => {
+  const olderCapturedLater = buildCatalystHistoryRecord(
+    makeLiveEvent({
+      symbol: 'SBIN',
+      publishedAt: '2026-12-31T05:20:00.000Z',
+      headline: 'SBIN older news captured late',
+    }),
+    '2027-01-01T10:11:56.000Z',
+    5
+  )!;
+  const newerCapturedEarlier = buildCatalystHistoryRecord(
+    makeLiveEvent({
+      symbol: 'APLLTD',
+      publishedAt: '2026-12-31T08:48:00.000Z',
+      headline: 'APLLTD newer news captured earlier',
+    }),
+    '2026-12-31T12:31:21.000Z',
+    5
+  )!;
+  const newest = buildCatalystHistoryRecord(
+    makeLiveEvent({
+      symbol: 'MOIL',
+      publishedAt: '2027-01-01T05:29:00.000Z',
+      headline: 'MOIL newest news',
+    }),
+    '2027-01-01T10:11:56.000Z',
+    5
+  )!;
+
+  const merged = mergeCatalystHistoryRecords(
+    [olderCapturedLater, newerCapturedEarlier],
+    [newest]
+  );
+  assert.deepEqual(
+    merged.map((r) => r.symbol),
+    ['MOIL', 'APLLTD', 'SBIN']
+  );
+});
+

@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   Clock,
   Download,
@@ -22,6 +24,7 @@ import {
 } from 'recharts';
 import {
   buildCatalystHistoryCsv,
+  compareCatalystByIssuedAt,
   computeCatalystHistoryStats,
   type CatalystHistoryRecord,
 } from '../lib/catalystHistoryEngine';
@@ -59,17 +62,20 @@ export function PerformanceView({
 }: PerformanceViewProps) {
   const [outcomeFilter, setOutcomeFilter] = useState<(typeof OUTCOME_FILTERS)[number]>('All');
   const [directionFilter, setDirectionFilter] = useState<(typeof DIRECTION_FILTERS)[number]>('All');
+  const [issuedSortDir, setIssuedSortDir] = useState<'desc' | 'asc'>('desc');
 
   const stats = useMemo(() => computeCatalystHistoryStats(records), [records]);
 
   const rows = useMemo(
     () =>
-      records.filter((r) => {
-        if (outcomeFilter !== 'All' && r.outcome !== outcomeFilter) return false;
-        if (directionFilter !== 'All' && r.direction !== directionFilter) return false;
-        return true;
-      }),
-    [records, outcomeFilter, directionFilter]
+      records
+        .filter((r) => {
+          if (outcomeFilter !== 'All' && r.outcome !== outcomeFilter) return false;
+          if (directionFilter !== 'All' && r.direction !== directionFilter) return false;
+          return true;
+        })
+        .sort((a, b) => compareCatalystByIssuedAt(a, b, issuedSortDir)),
+    [records, outcomeFilter, directionFilter, issuedSortDir]
   );
 
   const chartData = useMemo(
@@ -310,7 +316,24 @@ export function PerformanceView({
             <table className="w-full text-left border-collapse min-w-[1020px]">
               <thead>
                 <tr className="border-b border-[var(--e6-edge)] bg-[var(--e6-pocket)] text-[11px] font-semibold text-[var(--e6-ink-2)]">
-                  <th className="py-3 px-4 whitespace-nowrap">Issued ({timeZone})</th>
+                  <th
+                    className="py-3 px-4 whitespace-nowrap"
+                    aria-sort={issuedSortDir === 'desc' ? 'descending' : 'ascending'}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setIssuedSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                      title={`Sort by issued time (${issuedSortDir === 'desc' ? 'newest first — click for oldest first' : 'oldest first — click for newest first'})`}
+                      className="inline-flex items-center gap-1 font-semibold text-[var(--e6-ink)] hover:text-[var(--e6-accent)] transition-colors cursor-pointer"
+                    >
+                      <span>Issued ({timeZone})</span>
+                      {issuedSortDir === 'desc' ? (
+                        <ArrowDown className="w-3 h-3 text-[var(--e6-accent)]" aria-hidden="true" />
+                      ) : (
+                        <ArrowUp className="w-3 h-3 text-[var(--e6-accent)]" aria-hidden="true" />
+                      )}
+                    </button>
+                  </th>
                   <th className="py-3 px-3 whitespace-nowrap">Stock &amp; Direction</th>
                   <th className="py-3 px-3 min-w-[210px]">Verified Headline</th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">Entry CMP</th>
