@@ -88,23 +88,33 @@ export async function getFoCache(forceRefresh = false): Promise<FoCache | null> 
 
   const loadPromise = (async () => {
     const candidates = getRecentIstTradingDates(new Date(), 8);
-    for (const c of candidates) {
-      const zip = await fetchNseFoZip(c.bseYyMmDd);
-      if (!zip) continue;
-      const csv = extractCsvFromZip(zip);
-      if (!csv) continue;
-      const rows = parseNseFoUdiffCsv(csv);
-      if (rows.length > 500) {
-        const catalog = buildFoSymbolCatalog(rows);
+    for (let i = 0; i < candidates.length; i += 4) {
+      const batch = candidates.slice(i, i + 4);
+      const fetched = await Promise.all(
+        batch.map(async (c) => {
+          const zip = await fetchNseFoZip(c.bseYyMmDd, 8000);
+          if (!zip) return null;
+          const csv = extractCsvFromZip(zip);
+          if (!csv) return null;
+          const rows = parseNseFoUdiffCsv(csv);
+          if (rows.length > 500) {
+            return { rows, fallbackDate: c.iso };
+          }
+          return null;
+        })
+      );
+      const hit = fetched.find((x): x is { rows: RawFoRow[]; fallbackDate: string } => x !== null);
+      if (hit) {
+        const catalog = buildFoSymbolCatalog(hit.rows);
         const catalogMap = new Map<string, OptionSymbolInfo>();
         for (const item of catalog) {
           catalogMap.set(item.symbol, item);
         }
         const cache: FoCache = {
-          rows,
+          rows: hit.rows,
           catalog,
           catalogMap,
-          tradeDate: rows[0]?.tradeDate || c.iso,
+          tradeDate: hit.rows[0]?.tradeDate || hit.fallbackDate,
           fetchedAt: new Date().toISOString(),
           expiresAt: Date.now() + FO_CACHE_TTL_MS,
         };

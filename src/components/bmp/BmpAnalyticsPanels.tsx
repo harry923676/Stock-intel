@@ -41,6 +41,7 @@ import {
   evaluatePredictionOutcome,
   REGRESSION_RESEARCH_CASES,
 } from '../../lib/bmpAnalytics';
+import { readJsonSafe } from '../../lib/httpJson';
 import type {
   BmpAlertItem,
   BmpCalibrationSummary,
@@ -107,10 +108,10 @@ export function BmpAnalyticsPanels({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetPct: 10, step: 2 }),
       });
-      const data = await resp.json();
+      const data = await readJsonSafe<{ calibration?: BmpCalibrationSummary; error?: string }>(resp);
       if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
       if (data.calibration && onCalibrationUpdated) {
-        onCalibrationUpdated(data.calibration as BmpCalibrationSummary);
+        onCalibrationUpdated(data.calibration);
       }
     } catch (err) {
       setTrainError(err instanceof Error ? err.message : 'Recalibration failed.');
@@ -207,10 +208,13 @@ export function BmpAnalyticsPanels({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ kind: importKind, rows }),
       });
-      const data = await resp.json();
+      const data = await readJsonSafe<{ warning?: string; rowsAccepted?: number; error?: string }>(
+        resp,
+        'Import failed.'
+      );
       if (!resp.ok) throw new Error(data.error || 'Import failed.');
       setImportStatus(
-        data.warning || `Successfully validated and imported ${data.rowsAccepted} ${importKind} rows.`
+        data.warning || `Successfully validated and imported ${data.rowsAccepted ?? rows.length} ${importKind} rows.`
       );
       await onRefreshHealth();
     } catch (err) {

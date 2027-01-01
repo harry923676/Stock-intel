@@ -6,10 +6,11 @@ import {
   type CalibratorCandle,
 } from '../../src/lib/bmpCalibrator.ts';
 import type { BmpCalibrationArtifact, BmpCalibrationSummary } from '../../src/types/bmp.ts';
+import { getWritableCacheDir, resolveReadableCacheFile } from './cachePaths.ts';
 
-const BMP_CACHE_DIR = path.resolve(process.cwd(), '.cache', 'bmp');
+const BMP_CACHE_DIR = getWritableCacheDir('bmp');
 const MODEL_FILE = path.join(BMP_CACHE_DIR, 'calibrated-model.json');
-const PATTERN_CANDLES_DIR = path.resolve(process.cwd(), '.cache', 'pattern-scanner', 'candles');
+const PATTERN_CANDLES_DIR = path.dirname(resolveReadableCacheFile('pattern-scanner', 'candles', '_'));
 
 let activeArtifact: BmpCalibrationArtifact | null = null;
 let loadAttempted = false;
@@ -26,8 +27,9 @@ export function getActiveCalibration(): BmpCalibrationArtifact | null {
   if (!loadAttempted) {
     loadAttempted = true;
     try {
-      if (fs.existsSync(MODEL_FILE)) {
-        const raw = fs.readFileSync(MODEL_FILE, 'utf8');
+      const readable = resolveReadableCacheFile('bmp', 'calibrated-model.json');
+      if (fs.existsSync(readable)) {
+        const raw = fs.readFileSync(readable, 'utf8');
         const parsed = JSON.parse(raw) as BmpCalibrationArtifact;
         if (parsed && parsed.version && parsed.horizons && Object.keys(parsed.horizons).length > 0) {
           activeArtifact = parsed;

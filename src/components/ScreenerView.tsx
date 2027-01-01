@@ -27,6 +27,7 @@ import type {
 } from '../lib/screenerEngine';
 import type { SavedStockInput } from '../lib/cloudStore';
 import { useAuth } from '../contexts/AuthContext';
+import { readJsonSafe, tryReadJsonSafe } from '../lib/httpJson';
 import {
   overlayLiveScreenerStocks,
   type LiveSmartApiQuoteInput,
@@ -239,7 +240,7 @@ export function ScreenerView({
         const resp = await fetch(`/api/screener/stocks?${params.toString()}`, {
           signal: ctrl.signal,
         });
-        const json = await resp.json();
+        const json = await readJsonSafe<ScreenerResponse & { error?: string }>(resp);
         if (!resp.ok) {
           throw new Error(json.error || 'Failed to load Top 1000 Nifty / NSE stock universe.');
         }
@@ -303,8 +304,8 @@ export function ScreenerView({
         body: JSON.stringify({ symbols: syms }),
       });
       if (!resp.ok) return;
-      const json = (await resp.json()) as { quotes?: Record<string, LiveSmartApiQuoteInput> };
-      if (json.quotes) {
+      const json = await tryReadJsonSafe<{ quotes?: Record<string, LiveSmartApiQuoteInput> }>(resp);
+      if (json?.quotes) {
         setLiveOverlay((prev) => ({ ...prev, ...json.quotes }));
       }
     } catch {

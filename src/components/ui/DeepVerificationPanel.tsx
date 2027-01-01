@@ -8,6 +8,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
+import { readJsonSafe } from '../../lib/httpJson';
 import type { DeepVerificationResult, NewsIntelligenceEvent } from '../../types/market';
 
 export function DeepVerifyCompactLine({
@@ -83,10 +84,10 @@ export function DeepVerificationPanel({ event }: { event: NewsIntelligenceEvent 
             force,
           }),
         });
-        const json = (await resp.json().catch(() => ({}))) as {
+        const json = await readJsonSafe<{
           result?: DeepVerificationResult;
           error?: string;
-        };
+        }>(resp, 'Unable to complete extensive source verification.');
         if (!resp.ok || !json.result) {
           throw new Error(json.error || 'Unable to complete extensive source verification.');
         }

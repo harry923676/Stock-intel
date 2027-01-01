@@ -32,6 +32,7 @@ import {
 } from '../lib/quantEngine';
 import type { SavedStockInput } from '../lib/cloudStore';
 import { formatQuoteBadge, type ResolvedQuote } from '../lib/quoteResolver';
+import { tryReadJsonSafe } from '../lib/httpJson';
 import type { NewsIntelligenceEvent, StockHistoryData, TimeZoneCode } from '../types/market';
 import { ImpactMeter } from './ImpactMeter';
 import { PriceChart } from './PriceChart';
@@ -109,8 +110,8 @@ export function StockAnalysisView({
         setHistoryData(null);
         return;
       }
-      const json = (await resp.json()) as { history?: StockHistoryData };
-      if (json.history && json.history.candles.length >= 5) {
+      const json = await tryReadJsonSafe<{ history?: StockHistoryData }>(resp);
+      if (json?.history && json.history.candles.length >= 5) {
         setHistoryData(json.history);
       } else {
         setHistoryData(null);

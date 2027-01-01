@@ -18,6 +18,7 @@ import {
   type ResolvedQuote,
 } from '../lib/quoteResolver';
 import { formatINR } from '../lib/quantEngine';
+import { tryReadJsonSafe } from '../lib/httpJson';
 import type { ScreenerStock } from '../lib/screenerEngine';
 import type { AlertRule, NewsIntelligenceEvent, Watchlist } from '../types/market';
 import { GoogleLogo } from './AuthButton';
@@ -105,7 +106,15 @@ export function WatchlistView({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ symbols: syms }),
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) =>
+        r.ok
+          ? tryReadJsonSafe<{
+              quotes?: Record<string, ScreenerStock>;
+              nseDate?: string;
+              bseDate?: string;
+            }>(r)
+          : null
+      )
       .then((data) => {
         if (!active || !data?.quotes) return;
         setQuotes(data.quotes);
@@ -145,10 +154,10 @@ export function WatchlistView({
           body: JSON.stringify({ symbols: syms }),
         });
         if (!resp.ok || !active) return;
-        const json = (await resp.json()) as {
+        const json = await tryReadJsonSafe<{
           quotes?: Record<string, { ltp: number; changePct: number; feedTime: string; exchange: string }>;
-        };
-        if (active && json.quotes) {
+        }>(resp);
+        if (active && json?.quotes) {
           setLiveQuotes(json.quotes);
         }
       } catch {
@@ -199,7 +208,7 @@ export function WatchlistView({
         body: JSON.stringify({ symbols: lookupSym !== clean ? [clean, lookupSym] : [clean] }),
       });
       if (resp.ok) {
-        const payload = await resp.json();
+        const payload = await tryReadJsonSafe<{ quotes?: Record<string, ScreenerStock> }>(resp);
         const found: ScreenerStock | undefined = payload?.quotes?.[clean] ?? payload?.quotes?.[lookupSym];
         if (found) {
           metadata = {

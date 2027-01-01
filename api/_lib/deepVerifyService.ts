@@ -12,8 +12,9 @@ import type {
   DeepVerificationResult,
   NewsIntelligenceEvent,
 } from '../../src/types/market.ts';
+import { getWritableCacheDir, resolveReadableCacheFile } from './cachePaths.ts';
 
-const CACHE_DIR = path.resolve(process.cwd(), '.cache', 'news');
+const CACHE_DIR = getWritableCacheDir('news');
 const DEEP_VERIFY_FILE = path.join(CACHE_DIR, 'deep-verify.json');
 const DEEP_VERIFY_TTL_MS = 30 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 120;
@@ -33,8 +34,9 @@ function loadDiskCache(): void {
   if (diskLoaded) return;
   diskLoaded = true;
   try {
-    if (!fs.existsSync(DEEP_VERIFY_FILE)) return;
-    const raw = JSON.parse(fs.readFileSync(DEEP_VERIFY_FILE, 'utf8')) as Record<
+    const readable = resolveReadableCacheFile('news', 'deep-verify.json');
+    if (!fs.existsSync(readable)) return;
+    const raw = JSON.parse(fs.readFileSync(readable, 'utf8')) as Record<
       string,
       DeepVerificationResult
     >;

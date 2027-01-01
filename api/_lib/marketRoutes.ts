@@ -23,6 +23,7 @@ import {
   fetchNseLiveMarketQuoteInput,
 } from './nseLiveClient.ts';
 import type { MarketIndex, StockHistoryData } from '../../src/types/market.ts';
+import { getWritableCacheDir, resolveReadableCacheFile } from './cachePaths.ts';
 
 const YAHOO_HEADERS = {
   'User-Agent':
@@ -430,7 +431,7 @@ marketRouter.get('/history/:symbol', async (req: Request, res: Response) => {
 // ---------------------------------------------------------------------------
 // Live Official NSE FII/FPI & DII Provisional Institutional Flows
 // ---------------------------------------------------------------------------
-const FII_DII_CACHE_DIR = path.resolve(process.cwd(), '.cache', 'market');
+const FII_DII_CACHE_DIR = getWritableCacheDir('market');
 const FII_DII_CACHE_FILE = path.join(FII_DII_CACHE_DIR, 'fii-dii.json');
 const FII_DII_TTL_MS = 10 * 60 * 1000;
 
@@ -439,8 +440,9 @@ let fiiDiiInflight: Promise<FiiDiiFlowData | null> | null = null;
 
 function readFiiDiiDisk(): FiiDiiFlowData | null {
   try {
-    if (!fs.existsSync(FII_DII_CACHE_FILE)) return null;
-    const raw = JSON.parse(fs.readFileSync(FII_DII_CACHE_FILE, 'utf8')) as FiiDiiFlowData;
+    const readable = resolveReadableCacheFile('market', 'fii-dii.json');
+    if (!fs.existsSync(readable)) return null;
+    const raw = JSON.parse(fs.readFileSync(readable, 'utf8')) as FiiDiiFlowData;
     if (!raw || !raw.fii || !raw.dii || !raw.date) return null;
     return raw;
   } catch {

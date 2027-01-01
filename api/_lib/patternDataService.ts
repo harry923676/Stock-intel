@@ -18,8 +18,13 @@ import type {
 import { DEFAULT_PATTERN_SCANNER_CONFIG } from '../../src/types/patterns.ts';
 import type { ScreenerStock } from '../../src/lib/screenerEngine.ts';
 import { getTop1000Universe } from './top1000Universe.ts';
+import {
+  getWritableCacheDir,
+  isServerlessRuntime,
+  resolveReadableCacheFile,
+} from './cachePaths.ts';
 
-const CACHE_DIR = path.resolve(process.cwd(), '.cache', 'pattern-scanner');
+const CACHE_DIR = getWritableCacheDir('pattern-scanner');
 const CANDLES_DIR = path.join(CACHE_DIR, 'candles');
 const CONSTITUENTS_FILE = path.join(CACHE_DIR, 'nifty500-constituents.json');
 const LATEST_SCAN_FILE = path.join(CACHE_DIR, 'latest-scan.json');
@@ -354,12 +359,14 @@ export async function getAdjustedHistoricalCandles(
   const upper = symbol.trim().toUpperCase();
   const range = options?.range ?? '3y';
   const cacheKey = `${upper}_${range}`;
-  const diskPath = path.join(CANDLES_DIR, `${cacheKey.replace(/[^A-Z0-9_-]/g, '_')}.json`);
+  const cacheFileName = `${cacheKey.replace(/[^A-Z0-9_-]/g, '_')}.json`;
+  const diskPath = path.join(CANDLES_DIR, cacheFileName);
+  const readCandlePath = resolveReadableCacheFile('pattern-scanner', 'candles', cacheFileName);
 
   let existing: DiskCandleCache | undefined = memCandleCache.get(cacheKey);
-  if (!existing && fs.existsSync(diskPath)) {
+  if (!existing && fs.existsSync(readCandlePath)) {
     try {
-      existing = JSON.parse(fs.readFileSync(diskPath, 'utf8')) as DiskCandleCache;
+      existing = JSON.parse(fs.readFileSync(readCandlePath, 'utf8')) as DiskCandleCache;
       memCandleCache.set(cacheKey, existing);
     } catch {
       existing = undefined;
@@ -482,9 +489,10 @@ let alertsStore: PatternAlertItem[] = [];
 export function loadPersistedScanSnapshot(): LatestPatternScanPayload | null {
   if (latestScanCache) return latestScanCache;
   try {
-    if (fs.existsSync(LATEST_SCAN_FILE)) {
+    const readable = resolveReadableCacheFile('pattern-scanner', 'latest-scan.json');
+    if (fs.existsSync(readable)) {
       latestScanCache = JSON.parse(
-        fs.readFileSync(LATEST_SCAN_FILE, 'utf8')
+        fs.readFileSync(readable, 'utf8')
       ) as LatestPatternScanPayload;
       return latestScanCache;
     }
@@ -497,8 +505,9 @@ export function loadPersistedScanSnapshot(): LatestPatternScanPayload | null {
 export function loadPersistedAlerts(): PatternAlertItem[] {
   if (alertsStore.length > 0) return alertsStore;
   try {
-    if (fs.existsSync(ALERTS_FILE)) {
-      alertsStore = JSON.parse(fs.readFileSync(ALERTS_FILE, 'utf8')) as PatternAlertItem[];
+    const readable = resolveReadableCacheFile('pattern-scanner', 'alerts.json');
+    if (fs.existsSync(readable)) {
+      alertsStore = JSON.parse(fs.readFileSync(readable, 'utf8')) as PatternAlertItem[];
     }
   } catch {
     alertsStore = [];
@@ -1011,7 +1020,7 @@ let schedulerStarted = false;
 let lastScheduledDate = '';
 
 export function startPatternEodScheduler(getScreenerMap: () => Map<string, ScreenerStock> | undefined): void {
-  if (schedulerStarted) return;
+  if (schedulerStarted || isServerlessRuntime()) return;
   schedulerStarted = true;
 
   // Check every 10 minutes if 16:00 IST passed on a weekday and EOD scan has not run today

@@ -31,8 +31,9 @@ import type {
   SourceReference,
   VerificationStatus,
 } from '../../src/types/market.ts';
+import { getWritableCacheDir, resolveReadableCacheFile } from './cachePaths.ts';
 
-const NEWS_CACHE_DIR = path.resolve(process.cwd(), '.cache', 'news');
+const NEWS_CACHE_DIR = getWritableCacheDir('news');
 const NEWS_CACHE_FILE = path.join(NEWS_CACHE_DIR, 'live-catalysts.json');
 const HISTORY_LEDGER_FILE = path.join(NEWS_CACHE_DIR, 'catalyst-history.json');
 const MAX_HISTORY_RECORDS = 1000;
@@ -79,8 +80,9 @@ function sanitizeSafeUrl(url: unknown): string | null {
 
 function readDiskCache(): CachedLiveCatalysts | null {
   try {
-    if (!fs.existsSync(NEWS_CACHE_FILE)) return null;
-    const raw = JSON.parse(fs.readFileSync(NEWS_CACHE_FILE, 'utf8')) as CachedLiveCatalysts;
+    const readable = resolveReadableCacheFile('news', 'live-catalysts.json');
+    if (!fs.existsSync(readable)) return null;
+    const raw = JSON.parse(fs.readFileSync(readable, 'utf8')) as CachedLiveCatalysts;
     if (!raw || !Array.isArray(raw.events) || typeof raw.updatedAt !== 'string') return null;
     return raw;
   } catch {
@@ -812,10 +814,11 @@ interface StoredHistoryLedger {
 
 function readHistoryLedger(): StoredHistoryLedger {
   try {
-    if (!fs.existsSync(HISTORY_LEDGER_FILE)) {
+    const readable = resolveReadableCacheFile('news', 'catalyst-history.json');
+    if (!fs.existsSync(readable)) {
       return { updatedAt: new Date().toISOString(), records: [] };
     }
-    const raw = JSON.parse(fs.readFileSync(HISTORY_LEDGER_FILE, 'utf8')) as Partial<StoredHistoryLedger>;
+    const raw = JSON.parse(fs.readFileSync(readable, 'utf8')) as Partial<StoredHistoryLedger>;
     const records = Array.isArray(raw.records) ? raw.records : [];
     return {
       updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),

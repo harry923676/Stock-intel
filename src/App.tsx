@@ -81,6 +81,7 @@ import {
 import type { SmartApiStatus } from './components/SmartApiCard';
 import { db, handleFirestoreError, OperationType } from './lib/firebase';
 import { buildSavedStockDocId, sanitizeDocId } from './lib/firestoreValidation';
+import { readJsonSafe, tryReadJsonSafe } from './lib/httpJson';
 import {
   applyQuotesToEvents,
   buildQuoteSymbolBatches,
@@ -258,7 +259,8 @@ export default function App() {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!resp.ok) return;
-      const data = (await resp.json()) as SmartApiStatus;
+      const data = await tryReadJsonSafe<SmartApiStatus>(resp);
+      if (!data) return;
       setSmartApiStatus(data);
       if (!data.connected) setLiveIndices(null);
     } catch {
@@ -272,8 +274,8 @@ export default function App() {
     try {
       const resp = await fetch('/api/market/indices');
       if (!resp.ok) return;
-      const data = (await resp.json()) as { indices?: MarketIndex[] };
-      if (data.indices && data.indices.length > 0) {
+      const data = await tryReadJsonSafe<{ indices?: MarketIndex[] }>(resp);
+      if (data?.indices && data.indices.length > 0) {
         setMarketIndices(data.indices);
       }
     } catch {
@@ -285,8 +287,8 @@ export default function App() {
     try {
       const resp = await fetch('/api/screener/status');
       if (!resp.ok) return;
-      const data = (await resp.json()) as { breadth?: MarketBreadthData };
-      if (data.breadth && data.breadth.total > 0) {
+      const data = await tryReadJsonSafe<{ breadth?: MarketBreadthData }>(resp);
+      if (data?.breadth && data.breadth.total > 0) {
         setMarketBreadth(data.breadth);
       }
     } catch {
@@ -306,8 +308,8 @@ export default function App() {
         return;
       }
       if (!resp.ok) return;
-      const data = (await resp.json()) as { indices?: MarketIndex[] };
-      if (data.indices && data.indices.length > 0) {
+      const data = await tryReadJsonSafe<{ indices?: MarketIndex[] }>(resp);
+      if (data?.indices && data.indices.length > 0) {
         setLiveIndices(data.indices);
       }
     } catch {
@@ -646,11 +648,11 @@ export default function App() {
       }
       try {
         const resp = await fetch(`/api/news/live-catalysts${forceRefresh ? '?refresh=1' : ''}`);
-        const json = (await resp.json()) as {
+        const json = await readJsonSafe<{
           events?: NewsIntelligenceEvent[];
           updatedAt?: string;
           error?: string;
-        };
+        }>(resp);
         if (!resp.ok) {
           throw new Error(json.error || `HTTP ${resp.status}`);
         }
@@ -799,11 +801,12 @@ export default function App() {
             body: JSON.stringify({ symbols: batch }),
           });
           if (!resp.ok) return;
-          const payload = (await resp.json()) as {
+          const payload = await tryReadJsonSafe<{
             quotes?: Record<string, ScreenerStock>;
             nseDate?: string | null;
             bseDate?: string | null;
-          };
+          }>(resp);
+          if (!payload) return;
           if (payload.quotes) {
             for (const [key, val] of Object.entries(payload.quotes)) {
               merged[key.toUpperCase()] = val;
@@ -838,10 +841,10 @@ export default function App() {
             body: JSON.stringify({ symbols: batch }),
           });
           if (!resp.ok) return;
-          const json = (await resp.json()) as {
+          const json = await tryReadJsonSafe<{
             quotes?: Record<string, LiveSmartApiQuoteInput>;
-          };
-          if (json.quotes) {
+          }>(resp);
+          if (json?.quotes) {
             for (const [key, val] of Object.entries(json.quotes)) {
               merged[key.toUpperCase()] = val;
             }
@@ -875,10 +878,10 @@ export default function App() {
             body: JSON.stringify({ symbols: batch }),
           });
           if (!resp.ok) return;
-          const json = (await resp.json()) as {
+          const json = await tryReadJsonSafe<{
             quotes?: Record<string, LiveSmartApiQuoteInput>;
-          };
-          if (json.quotes) {
+          }>(resp);
+          if (json?.quotes) {
             for (const [key, val] of Object.entries(json.quotes)) {
               merged[key.toUpperCase()] = val;
             }
@@ -1005,10 +1008,11 @@ export default function App() {
     try {
       const resp = await fetch('/api/news/history');
       if (!resp.ok) return;
-      const json = (await resp.json()) as {
+      const json = await tryReadJsonSafe<{
         records?: CatalystHistoryRecord[];
         updatedAt?: string;
-      };
+      }>(resp);
+      if (!json) return;
       if (Array.isArray(json.records)) {
         setCatalystHistory(json.records);
         for (const r of json.records) recordedHistoryIdsRef.current.add(r.id);
@@ -1096,10 +1100,11 @@ export default function App() {
           body: JSON.stringify({ events: eligible }),
         });
         if (!resp.ok) return;
-        const json = (await resp.json()) as {
+        const json = await tryReadJsonSafe<{
           records?: CatalystHistoryRecord[];
           updatedAt?: string;
-        };
+        }>(resp);
+        if (!json) return;
         if (Array.isArray(json.records)) {
           setCatalystHistory(json.records);
         }
@@ -1135,14 +1140,14 @@ export default function App() {
     setHistoryVerifyMessage(null);
     try {
       const resp = await fetch('/api/news/history/verify', { method: 'POST' });
-      const json = (await resp.json()) as {
+      const json = await readJsonSafe<{
         checked?: number;
         newlyEvaluated?: number;
         upgradedCount?: number;
         records?: CatalystHistoryRecord[];
         updatedAt?: string;
         error?: string;
-      };
+      }>(resp);
       if (!resp.ok) throw new Error(json.error || `HTTP ${resp.status}`);
       if (Array.isArray(json.records)) {
         setCatalystHistory(json.records);

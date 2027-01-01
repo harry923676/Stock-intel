@@ -41,6 +41,7 @@ import {
   triggerBrowserDownload,
 } from '../../lib/bmpCore';
 import { BMP_IST_SCHEDULE, getIstClockSnapshot } from '../../lib/bmpAnalytics';
+import { readJsonSafe, tryReadJsonSafe } from '../../lib/httpJson';
 import {
   deleteBmpPreset,
   loadBmpAlerts,
@@ -274,11 +275,12 @@ export function BigMovePredictorView({
     try {
       const resp = await fetch('/api/bmp/health');
       if (!resp.ok) return;
-      const data = (await resp.json()) as {
+      const data = await tryReadJsonSafe<{
         providers?: BmpProviderHealth[];
         importedCounts?: Record<string, number>;
         calibration?: BmpCalibrationSummary | null;
-      };
+      }>(resp);
+      if (!data) return;
       if (data.providers) setProviders(data.providers);
       if (data.importedCounts) setImportedCounts(data.importedCounts);
       if (data.calibration !== undefined) setCalibration(data.calibration);
@@ -320,7 +322,7 @@ export function BigMovePredictorView({
             includeAiCatalysts,
           }),
         });
-        const data = await resp.json();
+        const data = await readJsonSafe<Record<string, unknown> & { error?: string }>(resp);
         if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
         const summaryData = data.summary as BmpScanRunSummary;
         setScanSummary(summaryData);
@@ -359,7 +361,11 @@ export function BigMovePredictorView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ category: radarCategory, focus: radarFocus }),
       });
-      const data = await resp.json();
+      const data = await readJsonSafe<{
+        events?: RadarEvent[];
+        sources?: Array<{ url: string; title?: string }>;
+        error?: string;
+      }>(resp, 'Radar scan failed.');
       if (!resp.ok) throw new Error(data.error || 'Radar scan failed.');
       setRadarEvents((data.events ?? []) as RadarEvent[]);
       setRadarSources((data.sources ?? []) as Array<{ url: string; title?: string }>);

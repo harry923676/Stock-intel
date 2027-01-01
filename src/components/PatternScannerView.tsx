@@ -35,6 +35,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { readJsonSafe, tryReadJsonSafe } from '../lib/httpJson';
 import {
   exportPatternsToCsv,
   exportPatternsToExcel,
@@ -235,11 +236,10 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
     try {
       setLoadError(null);
       const resp = await fetch('/api/patterns/latest');
+      const data = await readJsonSafe<LatestApiResponse & { error?: string }>(resp);
       if (!resp.ok) {
-        const j = (await resp.json().catch(() => ({}))) as { error?: string };
-        throw new Error(j.error || `Server returned ${resp.status}`);
+        throw new Error(data.error || `Server returned ${resp.status}`);
       }
-      const data = (await resp.json()) as LatestApiResponse;
       setSummary(data.summary);
       setPatterns(data.patterns || []);
       if (data.constituentMeta) setConstituentMeta(data.constituentMeta);
@@ -295,7 +295,8 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
       try {
         const r = await fetch('/api/patterns/scan/status');
         if (!r.ok) return;
-        const j = (await r.json()) as { job: ScanJobStatus };
+        const j = await tryReadJsonSafe<{ job?: ScanJobStatus }>(r);
+        if (!j?.job) return;
         setJob(j.job);
         if (j.job.status !== 'running') {
           await fetchLatest();
@@ -316,7 +317,10 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ config, forceRefresh: forceRefreshCandles }),
       });
-      const json = (await resp.json().catch(() => ({}))) as { job?: ScanJobStatus; error?: string };
+      const json = await readJsonSafe<{ job?: ScanJobStatus; error?: string }>(
+        resp,
+        'Failed to launch Top 1000 NSE scan.'
+      );
       if (!resp.ok) {
         throw new Error(json.error || 'Failed to launch Top 1000 NSE scan.');
       }
@@ -329,8 +333,8 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
   const handleCancelScan = async () => {
     try {
       const resp = await fetch('/api/patterns/scan/cancel', { method: 'POST' });
-      const json = (await resp.json().catch(() => ({}))) as { job?: ScanJobStatus };
-      if (json.job) setJob(json.job);
+      const json = await tryReadJsonSafe<{ job?: ScanJobStatus }>(resp);
+      if (json?.job) setJob(json.job);
     } catch {
       // Ignore
     }
@@ -350,7 +354,7 @@ export const PatternScannerView: React.FC<PatternScannerViewProps> = ({
           force: true,
         }),
       });
-      const json = (await resp.json().catch(() => ({}))) as BacktestSummary & { error?: string };
+      const json = await readJsonSafe<BacktestSummary & { error?: string }>(resp, 'Backtest failed.');
       if (!resp.ok) {
         throw new Error(json.error || 'Backtest failed.');
       }

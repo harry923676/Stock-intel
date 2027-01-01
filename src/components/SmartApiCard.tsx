@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { readJsonSafe } from '../lib/httpJson';
 import { GoogleLogo } from './AuthButton';
 
 export interface SmartApiStatus {
@@ -112,7 +113,10 @@ export function SmartApiCard({
         headers,
         body: JSON.stringify(bodyPayload),
       });
-      const json = (await resp.json()) as ConnectionDiagnostic & { error?: string };
+      const json = await readJsonSafe<ConnectionDiagnostic & { error?: string }>(
+        resp,
+        'Connection probe failed.'
+      );
       if (!resp.ok) {
         setActionError(json.error || 'Connection probe failed.');
         return;
@@ -158,7 +162,7 @@ export function SmartApiCard({
         headers,
         body: JSON.stringify(body),
       });
-      const json = (await resp.json()) as {
+      const json = await readJsonSafe<{
         error?: string;
         persisted?: boolean;
         diagnosticCode?: string;
@@ -166,7 +170,7 @@ export function SmartApiCard({
         latencyMs?: number;
         targetHost?: string;
         relaySource?: 'user' | 'env' | 'direct';
-      };
+      }>(resp, 'Could not connect to Angel One SmartAPI.');
 
       if (!resp.ok) {
         const msg = json.error || 'Could not connect to Angel One SmartAPI.';

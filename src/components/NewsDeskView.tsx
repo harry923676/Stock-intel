@@ -19,6 +19,7 @@ import {
   formatSignedPct,
 } from '../lib/quantEngine';
 import { formatQuoteBadge } from '../lib/quoteResolver';
+import { readJsonSafe } from '../lib/httpJson';
 import type { NewsIntelligenceEvent, TimeZoneCode } from '../types/market';
 import { DirectionLabel, NewsTimestamp, PriceConfirmationBadge, SafeMarkdown, VerificationLabel } from './ui/Helpers';
 import { DeepVerifyCompactLine } from './ui/DeepVerificationPanel';
@@ -149,7 +150,12 @@ export function NewsDeskView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ headline: vHeadline.trim(), company: vCompany.trim() || undefined }),
       });
-      const data = await resp.json();
+      const data = await readJsonSafe<{
+        report: string;
+        sources: Array<{ url: string; title?: string }>;
+        checkedAt: string;
+        error?: string;
+      }>(resp, 'Verification failed.');
       if (!resp.ok) throw new Error(data.error || 'Verification failed.');
       setVResult(data);
     } catch (err) {

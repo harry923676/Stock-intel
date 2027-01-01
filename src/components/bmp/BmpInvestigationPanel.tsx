@@ -34,6 +34,7 @@ import type {
   BmpTechnicalSnapshot,
 } from '../../types/bmp';
 import { BMP_MODEL_VERSION, BMP_RULE_VERSION } from '../../lib/bmpCore';
+import { readJsonSafe } from '../../lib/httpJson';
 
 interface BmpInvestigationPanelProps {
   candidate: BmpCandidate | null;
@@ -89,11 +90,11 @@ export function BmpInvestigationPanel({
       }),
     })
       .then(async (r) => {
+        const data = await readJsonSafe<{ technical?: BmpTechnicalSnapshot; error?: string }>(r);
         if (!r.ok) {
-          const data = (await r.json().catch(() => ({}))) as { error?: string };
           throw new Error(data.error || `HTTP ${r.status}`);
         }
-        return r.json();
+        return data;
       })
       .then((data: { technical?: BmpTechnicalSnapshot }) => {
         if (!cancelled && data.technical) {
@@ -130,9 +131,12 @@ export function BmpInvestigationPanel({
           tradeDate: candidate.tradeDate,
         }),
       });
-      const data = await resp.json();
+      const data = await readJsonSafe<BmpAiResearchReport & { error?: string }>(
+        resp,
+        'AI catalyst verification failed.'
+      );
       if (!resp.ok) throw new Error(data.error || 'AI catalyst verification failed.');
-      setAiReport(data as BmpAiResearchReport);
+      setAiReport(data);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Unable to verify catalyst.');
     } finally {

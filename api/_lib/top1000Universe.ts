@@ -7,15 +7,11 @@ import {
   parseIndexConstituentCsv,
   type Top1000Constituent,
 } from '../../src/lib/top1000Builder.ts';
+import { getWritableCacheDir, resolveReadableCacheFile } from './cachePaths.ts';
 
-const UNIVERSE_CACHE_DIR = path.resolve(process.cwd(), '.cache', 'universe');
+const UNIVERSE_CACHE_DIR = getWritableCacheDir('universe');
 const UNIVERSE_CACHE_FILE = path.join(UNIVERSE_CACHE_DIR, 'top1000-nse.json');
-const PATTERN_NIFTY500_CACHE = path.resolve(
-  process.cwd(),
-  '.cache',
-  'pattern-scanner',
-  'nifty500-constituents.json'
-);
+const PATTERN_NIFTY500_CACHE = resolveReadableCacheFile('pattern-scanner', 'nifty500-constituents.json');
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const TARGET_SIZE = 1000;
 
@@ -65,8 +61,9 @@ function hydrateUniverse(stored: StoredTop1000): Top1000UniverseData {
 
 function readDiskUniverse(): Top1000UniverseData | null {
   try {
-    if (!fs.existsSync(UNIVERSE_CACHE_FILE)) return null;
-    const raw = JSON.parse(fs.readFileSync(UNIVERSE_CACHE_FILE, 'utf8')) as StoredTop1000;
+    const readable = resolveReadableCacheFile('universe', 'top1000-nse.json');
+    if (!fs.existsSync(readable)) return null;
+    const raw = JSON.parse(fs.readFileSync(readable, 'utf8')) as StoredTop1000;
     if (!raw || !Array.isArray(raw.items) || raw.items.length < 500) return null;
     return hydrateUniverse(raw);
   } catch {

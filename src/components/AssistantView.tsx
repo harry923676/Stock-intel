@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, Loader2, Send } from 'lucide-react';
 import { formatDateTime } from '../lib/quantEngine';
+import { readJsonSafe } from '../lib/httpJson';
 import type { NewsIntelligenceEvent, TimeZoneCode } from '../types/market';
 import { SafeMarkdown } from './ui/Helpers';
 
@@ -65,8 +66,14 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
           timeZone,
         }),
       });
-      const data = await resp.json();
-      if (!resp.ok) {
+      const data = await readJsonSafe<{
+        answer?: string;
+        sources?: Array<{ url: string; title?: string }>;
+        checkedAt?: string;
+        error?: string;
+      }>(resp, 'Research request failed.');
+      const answer = typeof data.answer === 'string' ? data.answer : '';
+      if (!resp.ok || !answer) {
         throw new Error(data.error || 'Research request failed.');
       }
       setMessages((prev) => [
@@ -74,7 +81,7 @@ export function AssistantView({ events, initialSymbol = '', timeZone }: Assistan
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
-          content: data.answer,
+          content: answer,
           sources: data.sources ?? [],
           checkedAt: data.checkedAt,
         },

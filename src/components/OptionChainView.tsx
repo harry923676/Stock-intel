@@ -33,6 +33,7 @@ import {
   type RiskProfile,
 } from '../lib/optionChainEngine';
 import { useAuth } from '../contexts/AuthContext';
+import { readJsonSafe, tryReadJsonSafe } from '../lib/httpJson';
 
 interface OptionChainViewProps {
   initialSymbol?: string;
@@ -152,8 +153,8 @@ export function OptionChainView({
   useEffect(() => {
     let active = true;
     fetch('/api/options/symbols')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { symbols?: OptionSymbolInfo[] } | null) => {
+      .then((r) => (r.ok ? tryReadJsonSafe<{ symbols?: OptionSymbolInfo[] }>(r) : null))
+      .then((data) => {
         if (active && data?.symbols) setCatalog(data.symbols);
       })
       .catch(() => {
@@ -182,7 +183,12 @@ export function OptionChainView({
         if (forceRefresh) params.set('refresh', '1');
 
         const resp = await fetch(`/api/options/chain?${params.toString()}`);
-        const json = await resp.json();
+        const json = await readJsonSafe<OptionChainSnapshot & {
+          error?: string;
+          isFoEligible?: boolean;
+          requestedSymbol?: string;
+          suggestedSymbols?: string[];
+        }>(resp);
 
         if (resp.status === 404 && json.isFoEligible === false) {
           setSnapshot(null);
@@ -220,14 +226,14 @@ export function OptionChainView({
               }),
             });
             if (liveResp.ok) {
-              const liveJson = (await liveResp.json()) as {
+              const liveJson = await tryReadJsonSafe<{
                 overlay?: LiveOptionOverlayItem[];
                 liveSpotPrice?: number;
                 note?: string;
                 greeksCount?: number;
                 quotesCount?: number;
-              };
-              if (Array.isArray(liveJson.overlay) && liveJson.overlay.length > 0) {
+              }>(liveResp);
+              if (liveJson && Array.isArray(liveJson.overlay) && liveJson.overlay.length > 0) {
                 nextSnap = applyLiveOverlayToSnapshot({
                   snapshot: nextSnap,
                   liveOverlay: liveJson.overlay,
@@ -238,7 +244,7 @@ export function OptionChainView({
                 setLiveStatusNote(
                   `Upgraded with Angel One live feed (${liveJson.quotesCount ?? 0} quotes, ${liveJson.greeksCount ?? 0} Greeks).`
                 );
-              } else if (liveJson.note) {
+              } else if (liveJson?.note) {
                 setLiveStatusNote(liveJson.note);
               }
             }

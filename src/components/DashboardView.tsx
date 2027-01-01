@@ -47,6 +47,7 @@ import type {
 } from '../types/market';
 import { ImpactMeter } from './ImpactMeter';
 import type { FiiDiiFlowData } from '../lib/fiiDiiParser';
+import { readJsonSafe } from '../lib/httpJson';
 import { DeepVerifyCompactLine } from './ui/DeepVerificationPanel';
 import {
   ComplianceBanner,
@@ -110,7 +111,10 @@ export function DashboardView({
     setFiiDiiError(null);
     try {
       const resp = await fetch(`/api/market/fii-dii${force ? '?refresh=1' : ''}`);
-      const json = (await resp.json().catch(() => ({}))) as FiiDiiFlowData & { error?: string };
+      const json = await readJsonSafe<FiiDiiFlowData & { error?: string }>(
+        resp,
+        'Live NSE FII/DII unavailable'
+      );
       if (!resp.ok || !json.fii || !json.dii) {
         throw new Error(json.error || 'Live NSE FII/DII unavailable');
       }

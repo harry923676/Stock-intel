@@ -17,6 +17,7 @@ import type {
   PatternAiExplanation,
   TechnicalIndicatorSuite,
 } from '../types/patterns';
+import { readJsonSafe } from '../lib/httpJson';
 
 interface StockSeriesData {
   symbol: string;
@@ -607,11 +608,11 @@ export const PatternChartModal: React.FC<Props> = ({
     setError(null);
     fetch(`/api/patterns/stock/${encodeURIComponent(pattern.symbol)}`)
       .then(async (r) => {
+        const j = await readJsonSafe<StockSeriesData & { error?: string }>(r, 'Market Data Unavailable');
         if (!r.ok) {
-          const j = (await r.json().catch(() => ({}))) as { error?: string };
           throw new Error(j.error || 'Market Data Unavailable');
         }
-        return (await r.json()) as StockSeriesData;
+        return j as StockSeriesData;
       })
       .then((data) => {
         if (!active) return;
@@ -753,7 +754,10 @@ export const PatternChartModal: React.FC<Props> = ({
           historicalWinRateNote: backtestWinRateNote,
         }),
       });
-      const json = (await resp.json().catch(() => ({}))) as PatternAiExplanation & { error?: string };
+      const json = await readJsonSafe<PatternAiExplanation & { error?: string }>(
+        resp,
+        `AI service returned HTTP ${resp.status}`
+      );
       if (!resp.ok) {
         throw new Error(json.error || `AI service returned HTTP ${resp.status}`);
       }

@@ -6,8 +6,8 @@ import {
   computeTrendStateFromCloses,
   type ComputedTrendMetrics,
 } from '../../src/lib/directionAlignment.ts';
+import { resolveReadableCacheFile } from './cachePaths.ts';
 
-const CANDLE_CACHE_DIR = path.resolve(process.cwd(), '.cache', 'pattern-scanner', 'candles');
 const TREND_TTL_MS = 30 * 60 * 1000;
 
 export interface LiveQuoteAndTrend {
@@ -32,7 +32,7 @@ function readPatternCandleCloses(symbol: string): number[] | null {
   try {
     const safe = symbol.toUpperCase().replace(/[^A-Z0-9&._-]/g, '');
     if (!safe) return null;
-    const fp = path.join(CANDLE_CACHE_DIR, `${safe}.json`);
+    const fp = resolveReadableCacheFile('pattern-scanner', 'candles', `${safe}.json`);
     if (!fs.existsSync(fp)) return null;
     const raw = JSON.parse(fs.readFileSync(fp, 'utf8')) as {
       candles?: Array<{ close?: number }>;
